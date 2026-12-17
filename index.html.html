@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="description" content="Life RPG — A clean, guilt-free task manager, idea inbox, and habit tracker." />
+  <title>Life RPG — Clean Task Manager, Inbox & Habit Tracker</title>
+
+  <!-- Crisp Modern Typography: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Custom Design Tokens matching the Notion-inspired Life RPG Palette -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            canvas: '#F9F9F7',
+            surface: '#FFFFFF',
+            subtle: '#F3F3EF',
+            line: '#E5E5E0',
+            ink: '#1F2328',
+            muted: '#656D76',
+            sage: '#4D8B55',
+            sageDark: '#3D7244',
+            sageSoft: '#ECF5ED',
+            gold: '#D4A017',
+            goldDark: '#B0820E',
+            goldSoft: '#FBF5E4',
+            slateBlue: '#4A7C9B',
+            slateBlueDark: '#39637D',
+            slateBlueSoft: '#EDF4F8',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          boxShadow: {
+            card: '0 1px 2px rgba(31, 35, 40, 0.04)',
+            float: '0 8px 24px -4px rgba(31, 35, 40, 0.12), 0 2px 6px -1px rgba(31, 35, 40, 0.06)',
+          },
+          keyframes: {
+            sparkleUp: {
+              '0%': { transform: 'translate(0, 0) scale(0.5)', opacity: '1' },
+              '60%': { transform: 'translate(var(--tx), -42px) scale(1.1)', opacity: '0.95' },
+              '100%': { transform: 'translate(var(--tx-end), -78px) scale(0.6)', opacity: '0' },
+            },
+            slideUp: {
+              '0%': { transform: 'translateY(100%)', opacity: '0.6' },
+              '100%': { transform: 'translateY(0)', opacity: '1' },
+            },
+            fadeScale: {
+              '0%': { transform: 'scale(0.96)', opacity: '0' },
+              '100%': { transform: 'scale(1)', opacity: '1' },
+            },
+          },
+          animation: {
+            sparkleUp: 'sparkleUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+            slideUp: 'slideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+            fadeScale: 'fadeScale 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #F9F9F7;
+      color: #1F2328;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Clean scrollbar hiding for horizontal pill bars */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Subtle tactile tap feedback */
+    .tap-scale:active { transform: scale(0.97); }
+  </style>
+</head>
+
+<body class="font-sans antialiased min-h-screen selection:bg-slateBlue/20">
+
+  <!-- Celebration Particle Layer -->
+  <div id="particle-layer" class="fixed inset-0 pointer-events-none z-50 overflow-hidden"></div>
+
+  <!-- 4-Second Floating Toast Container (with Undo support) -->
+  <div id="toast-container" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 w-[92%] max-w-md pointer-events-none"></div>
+
+  <!-- ==================== MOBILE SLIM TOP HUD BAR (< md) ==================== -->
+  <header class="md:hidden sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-line px-4 py-2.5">
+    <div class="flex items-center justify-between gap-3">
+      <!-- Level + Thin XP Progress Bar -->
+      <div class="flex items-center gap-2.5 flex-1 min-w-0">
+        <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-sageSoft text-sageDark font-display font-bold text-xs shrink-0">
+          Lv. <span id="mob-level" class="ml-0.5">1</span>
+        </span>
+        <div class="flex-1 max-w-[140px]">
+          <div class="w-full h-1.5 bg-subtle rounded-full overflow-hidden border border-line/70">
+            <div id="mob-xp-bar" class="h-full bg-sage rounded-full transition-all duration-500 ease-out" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gold Balance + Settings Gear -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-goldSoft border border-gold/25 text-goldDark font-semibold text-xs">
+          <span>🪙</span>
+          <span id="mob-gold">0</span>
+        </div>
+        <button data-open-settings aria-label="Open Settings" title="Settings & Save"
+          class="relative w-9 h-9 rounded-lg hover:bg-subtle text-muted hover:text-ink flex items-center justify-center transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <!-- 7-Day Export Reminder Dot -->
+          <span class="export-reminder-dot hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-gold ring-2 ring-surface"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== DESKTOP FIXED LEFT SIDEBAR (240px) ==================== -->
+  <aside class="hidden md:flex md:flex-col fixed inset-y-0 left-0 w-[240px] bg-surface border-r border-line z-30 p-4">
+    <!-- Brand -->
+    <div class="flex items-center gap-2 px-2 mb-5">
+      <div class="w-7 h-7 rounded-lg bg-sage text-white flex items-center justify-center font-display font-bold text-sm">
+        L
+      </div>
+      <span class="font-display font-bold text-base tracking-tight text-ink">Life RPG</span>
+    </div>
+
+    <!-- Compact Character Card -->
+    <div class="bg-canvas border border-line rounded-xl p-3.5 mb-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div id="desk-player-name" class="font-display font-bold text-sm text-ink truncate">Adventurer</div>
+          <div class="text-[11px] font-medium text-muted">Level <span id="desk-level">1</span></div>
+        </div>
+        <div class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-goldSoft border border-gold/25 text-goldDark font-semibold text-xs shrink-0">
+          <span>🪙</span>
+          <span id="desk-gold">0</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between text-[11px] font-medium text-muted mb-1">
+          <span>XP Progress</span>
+          <span id="desk-xp-text">0 / 100</span>
+        </div>
+        <div class="w-full h-1.5 bg-line/70 rounded-full overflow-hidden">
+          <div id="desk-xp-bar" class="h-full bg-sage rounded-full transition-all duration-500 ease-out" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 Navigation Tabs -->
+    <nav aria-label="Main Navigation" class="space-y-1 flex-1">
+      <button data-tab="today" class="desk-nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          Today
+        </span>
+        <span id="badge-today" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-subtle text-muted">0</span>
+      </button>
+
+      <button data-tab="inbox" class="desk-nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>
+          Inbox
+        </span>
+        <span id="badge-inbox" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-subtle text-muted">0</span>
+      </button>
+
+      <button data-tab="quests" class="desk-nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+          Quests
+        </span>
+        <span id="badge-quests" class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-subtle text-muted">0</span>
+      </button>
+
+      <button data-tab="shop" class="desk-nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors">
+        <span class="flex items-center gap-2.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+          Shop
+        </span>
+      </button>
+    </nav>
+
+    <!-- Subtle Footer Info -->
+    <div class="pt-3 border-t border-line text-[11px] text-muted px-2 flex items-center justify-between">
+      <span id="sidebar-days-checked">0 days checked in</span>
+      <span title="Daily habits reset automatically at 4:00 AM">4 AM reset</span>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN CONTENT AREA ==================== -->
+  <div class="md:pl-[240px] min-h-screen pb-28 md:pb-12">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 md:pt-7">
+
+      <!-- Desktop Top Header Row (Page Title + Top-Right Settings Gear) -->
+      <div class="flex items-center justify-between gap-4 mb-5">
+        <div>
+          <h1 id="page-title" class="font-display font-bold text-xl sm:text-2xl text-ink tracking-tight">Today</h1>
+          <p id="page-subtitle" class="text-xs sm:text-sm text-muted mt-0.5"></p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- Desktop New Quest / Capture Button -->
+          <button id="desk-new-item-btn" class="hidden md:inline-flex tap-scale items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ink hover:bg-ink/90 text-white text-xs font-semibold transition-colors">
+            <span>+</span> New Quest
+          </button>
+
+          <!-- Desktop Top-Right Settings Gear -->
+          <button data-open-settings aria-label="Open Settings" title="Settings & Backup"
+            class="hidden md:flex relative w-9 h-9 rounded-xl bg-surface border border-line hover:bg-subtle text-muted hover:text-ink items-center justify-center transition-colors shadow-card">
+            <svg class="w-4.5 h-4.5 w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <!-- 7-Day Export Reminder Dot -->
+            <span class="export-reminder-dot hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gold ring-2 ring-canvas"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 1: TODAY (DEFAULT FOCUS VIEW) ==================== -->
+      <section id="view-today" class="space-y-5">
+
+        <!-- Gentle Collapsible "From Yesterday" Banner (No Red Overdue Badges) -->
+        <div id="yesterday-banner" class="hidden bg-subtle border border-line rounded-xl overflow-hidden">
+          <button id="yesterday-toggle-btn" class="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-line/30 transition-colors">
+            <div class="flex items-center gap-2.5">
+              <span class="text-sm">🌤️</span>
+              <div>
+                <span class="text-xs sm:text-sm font-semibold text-ink">From Yesterday</span>
+                <span id="yesterday-count-label" class="ml-1.5 text-xs text-muted">(0 items carried over gently)</span>
+              </div>
+            </div>
+            <svg id="yesterday-chevron" class="w-4 h-4 text-muted transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+            </svg>
+          </button>
+          <div id="yesterday-list" class="px-4 pb-3.5 space-y-2 border-t border-line/70 pt-3">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Desktop Inline Quick-Add Input Bar for Today -->
+        <form id="today-quick-add-form" class="hidden md:flex items-center gap-2 bg-surface border border-line focus-within:border-slateBlue focus-within:ring-2 focus-within:ring-slateBlue/15 rounded-xl px-3.5 py-2.5 shadow-card transition-all">
+          <span class="text-muted text-sm">+</span>
+          <input id="today-quick-add-input" type="text" maxlength="120" placeholder="Add a quest for Today… (press Enter to save)"
+            class="flex-1 bg-transparent text-sm text-ink placeholder:text-muted/70 focus:outline-none" />
+          <button type="submit" class="px-3 py-1 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
+            Add
+          </button>
+        </form>
+
+        <!-- Responsive 2-Column Split on Desktop, Stacked on Mobile -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+          <!-- Left Column (7/12): Today's Quests & Surfaced Check-ins -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Today's Quests</h2>
+              <span id="today-quests-counter" class="text-xs text-muted">0 remaining</span>
+            </div>
+
+            <div id="today-quest-list" class="space-y-2.5">
+              <!-- Populated dynamically -->
+            </div>
+
+            <!-- Collapsible Completed Today -->
+            <div id="today-completed-wrapper" class="hidden pt-2">
+              <button id="toggle-completed-today" class="text-xs font-medium text-muted hover:text-ink flex items-center gap-1.5 mb-2">
+                <span>Completed Today (<span id="today-completed-count">0</span>)</span>
+              </button>
+              <div id="today-completed-list" class="space-y-2 opacity-75">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column (5/12): Daily Habits -->
+          <div class="lg:col-span-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-muted">Daily Habits</h2>
+              <button id="quick-add-habit-btn" class="text-xs font-semibold text-slateBlue hover:text-slateBlueDark transition-colors">
+                + Add Habit
+              </button>
+            </div>
+
+            <div id="today-habit-list" class="space-y-2">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: INBOX (ZERO-FRICTION CAPTURE) ==================== -->
+      <section id="view-inbox" class="hidden space-y-4">
+        <!-- Inline Quick-Add Input Bar (Desktop + clean on Mobile) -->
+        <form id="inbox-quick-add-form" class="hidden md:flex items-center gap-2 bg-surface border border-line focus-within:border-slateBlue focus-within:ring-2 focus-within:ring-slateBlue/15 rounded-xl px-3.5 py-2.5 shadow-card transition-all">
+          <span class="text-muted text-sm">+</span>
+          <input id="inbox-quick-add-input" type="text" maxlength="140" placeholder="Capture a raw idea, note, or draft… (press Enter)"
+            class="flex-1 bg-transparent text-sm text-ink placeholder:text-muted/70 focus:outline-none" />
+          <button type="submit" class="px-3 py-1 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
+            Capture
+          </button>
+        </form>
+
+        <div id="inbox-list" class="space-y-2.5">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: QUESTS (BACKLOG & FREE-TIME PLANNER) ==================== -->
+      <section id="view-quests" class="hidden space-y-4">
+
+        <!-- Backlog vs Waiting/Check-ins Sub-Toggle -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex bg-subtle p-1 rounded-xl border border-line">
+            <button data-quest-subtab="backlog" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all">
+              Active Backlog
+            </button>
+            <button data-quest-subtab="waiting" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
+              <span>Waiting / Check-ins</span>
+              <span id="waiting-count-pill" class="px-1.5 py-0.2 rounded-md bg-surface text-muted text-[11px]">0</span>
+            </button>
+          </div>
+
+          <button id="clear-quest-filters-btn" class="hidden text-xs font-medium text-slateBlue hover:underline">
+            Reset Filters
+          </button>
+        </div>
+
+        <!-- Quick Filter Pills: Category, Priority, Effort -->
+        <div class="bg-surface border border-line rounded-xl p-3.5 shadow-card space-y-3">
+          <!-- Category Row -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-muted w-16 shrink-0">Category</span>
+            <div id="filter-category-pills" class="flex items-center gap-1.5"></div>
+          </div>
+
+          <!-- Priority Row -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-muted w-16 shrink-0">Priority</span>
+            <div id="filter-priority-pills" class="flex items-center gap-1.5"></div>
+          </div>
+
+          <!-- Effort Row -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-muted w-16 shrink-0">Effort</span>
+            <div id="filter-effort-pills" class="flex items-center gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Filtered Quests List -->
+        <div id="quests-backlog-list" class="space-y-2.5">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: SHOP (REWARDS & GUILT-FREE STATS) ==================== -->
+      <section id="view-shop" class="hidden space-y-6">
+
+        <!-- Guilt-Free Profile & Stats Card -->
+        <div class="bg-surface border border-line rounded-xl p-5 shadow-card space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-muted">Character Progress</span>
+              <h2 class="font-display font-bold text-lg text-ink mt-0.5">
+                <span id="shop-player-name">Adventurer</span> · Level <span id="shop-level">1</span>
+              </h2>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <div class="px-3.5 py-2 rounded-xl bg-canvas border border-line text-center">
+                <div id="stat-days-checked" class="font-display font-bold text-base text-ink">0</div>
+                <div class="text-[11px] text-muted">Days Checked In</div>
+              </div>
+              <div class="px-3.5 py-2 rounded-xl bg-goldSoft border border-gold/25 text-center">
+                <div id="shop-gold-balance" class="font-display font-bold text-base text-goldDark">0</div>
+                <div class="text-[11px] text-goldDark/80 font-medium">Gold Available</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- XP Breakdown by Category -->
+          <div>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-muted mb-3">XP Breakdown by Category</h3>
+            <div id="shop-category-stats" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Reward Store -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-display font-bold text-base text-ink">Reward Shop</h2>
+              <p class="text-xs text-muted">Spend Gold on guilt-free real-life rewards.</p>
+            </div>
+            <button id="open-add-reward-btn" class="tap-scale px-3.5 py-2 rounded-xl bg-surface border border-line hover:bg-subtle text-xs font-semibold text-ink shadow-card transition-colors">
+              + New Reward
+            </button>
+          </div>
+
+          <div id="shop-reward-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Timestamped Redemption Log -->
+        <div class="bg-surface border border-line rounded-xl p-5 shadow-card">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-display font-bold text-sm text-ink">Redemption Log</h3>
+            <span id="redemption-count" class="text-xs text-muted">0 redeemed</span>
+          </div>
+          <div id="redemption-log-list" class="space-y-2 max-h-64 overflow-y-auto">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- ==================== MOBILE FLOATING ACTION BUTTON (+) ==================== -->
+  <button id="mobile-fab-btn" aria-label="Quick Capture"
+    class="md:hidden tap-scale fixed bottom-20 right-4 z-30 w-13 h-13 w-[54px] h-[54px] rounded-2xl bg-ink hover:bg-ink/90 text-white shadow-float flex items-center justify-center transition-transform">
+    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+    </svg>
+  </button>
+
+  <!-- ==================== MOBILE FIXED BOTTOM TAB BAR (4 TABS) ==================== -->
+  <nav aria-label="Mobile Navigation"
+    class="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface/95 backdrop-blur-md border-t border-line px-2 py-1.5">
+    <div class="max-w-md mx-auto grid grid-cols-4 gap-1">
+      <button data-tab="today" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        <span class="text-[11px] font-semibold mt-0.5">Today</span>
+      </button>
+      <button data-tab="inbox" class="mob-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>
+        <span class="text-[11px] font-semibold mt-0.5">Inbox</span>
+        <span id="mob-badge-inbox" class="hidden absolute top-1 right-4 min-w-[16px] h-4 px-1 rounded-full bg-slateBlue text-white text-[10px] font-bold flex items-center justify-center">0</span>
+      </button>
+      <button data-tab="quests" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+        <span class="text-[11px] font-semibold mt-0.5">Quests</span>
+      </button>
+      <button data-tab="shop" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+        <span class="text-[11px] font-semibold mt-0.5">Shop</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== SLIDE-UP BOTTOM SHEET / CAPTURE & PROMOTE MODAL ==================== -->
+  <div id="capture-modal" class="fixed inset-0 z-40 hidden items-end md:items-center justify-center bg-ink/35 backdrop-blur-[2px] md:p-4">
+    <div class="bg-surface border-t md:border border-line rounded-t-2xl md:rounded-2xl w-full max-w-lg p-5 shadow-float animate-slideUp md:animate-fadeScale max-h-[90vh] overflow-y-auto">
+      <!-- Handle bar on mobile -->
+      <div class="md:hidden w-10 h-1 bg-line rounded-full mx-auto mb-4"></div>
+
+      <div class="flex items-center justify-between mb-4">
+        <h2 id="capture-modal-title" class="font-display font-bold text-base text-ink">Quick Capture</h2>
+        <button data-close-modal="capture-modal" class="w-8 h-8 rounded-lg hover:bg-subtle text-muted flex items-center justify-center">✕</button>
+      </div>
+
+      <form id="capture-form" class="space-y-4">
+        <input type="hidden" id="capture-edit-id" value="" />
+
+        <!-- Title -->
+        <div>
+          <input id="capture-title" type="text" required maxlength="140" placeholder="What's on your mind?"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-line focus:border-slateBlue focus:bg-surface focus:outline-none text-sm font-medium text-ink placeholder:text-muted/70" />
+        </div>
+
+        <!-- Optional Notes -->
+        <div>
+          <textarea id="capture-notes" rows="2" placeholder="Optional notes, links, or next steps…"
+            class="w-full px-3.5 py-2 rounded-xl bg-canvas border border-line focus:border-slateBlue focus:bg-surface focus:outline-none text-xs text-ink placeholder:text-muted/70 resize-none"></textarea>
+        </div>
+
+        <!-- Mode Toggle: Fast Inbox Capture vs Full Quest Details -->
+        <div class="flex items-center justify-between pt-1">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="capture-full-toggle" type="checkbox" class="w-4 h-4 rounded accent-slateBlue" />
+            <span class="text-xs font-semibold text-ink">Add full quest details</span>
+          </label>
+          <span id="capture-mode-hint" class="text-[11px] text-muted">Saves directly to Inbox</span>
+        </div>
+
+        <!-- Collapsible Full Quest Details -->
+        <div id="capture-details-panel" class="hidden space-y-3.5 pt-2 border-t border-line">
+          <!-- Destination & Habit -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="capture-status" class="block text-[11px] font-semibold text-muted mb-1">Destination</label>
+              <select id="capture-status" class="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-xs font-medium text-ink focus:border-slateBlue focus:outline-none">
+                <option value="today">Today</option>
+                <option value="backlog">Quests (Backlog)</option>
+                <option value="inbox">Inbox</option>
+              </select>
+            </div>
+            <div class="flex items-end pb-1">
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none bg-canvas border border-line rounded-xl px-3 py-2 w-full">
+                <input id="capture-is-habit" type="checkbox" class="w-4 h-4 rounded accent-sage" />
+                <span class="text-xs font-medium text-ink">Daily Habit</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Category & Priority -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="capture-category" class="block text-[11px] font-semibold text-muted mb-1">Category</label>
+              <select id="capture-category" class="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-xs font-medium text-ink focus:border-slateBlue focus:outline-none">
+                <!-- Populated from CATEGORIES -->
+              </select>
+            </div>
+            <div>
+              <label for="capture-priority" class="block text-[11px] font-semibold text-muted mb-1">Priority</label>
+              <select id="capture-priority" class="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-xs font-medium text-ink focus:border-slateBlue focus:outline-none">
+                <option value="urgent">Urgent / Important</option>
+                <option value="longterm" selected>Long-Term</option>
+                <option value="nice">Nice-to-Have</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Effort Tier & Follow-up Date -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="capture-effort" class="block text-[11px] font-semibold text-muted mb-1">Effort Tier</label>
+              <select id="capture-effort" class="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-xs font-medium text-ink focus:border-slateBlue focus:outline-none">
+                <option value="quick">Quick Win (15 XP / 50g)</option>
+                <option value="medium">Medium (35 XP / 120g)</option>
+                <option value="deep">Deep Focus (75 XP / 300g)</option>
+              </select>
+            </div>
+            <div>
+              <label for="capture-followup" class="block text-[11px] font-semibold text-muted mb-1">Follow-up / Check-in</label>
+              <input id="capture-followup" type="date"
+                class="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-xs font-medium text-ink focus:border-slateBlue focus:outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" id="capture-submit-btn" class="tap-scale w-full py-2.5 rounded-xl bg-ink hover:bg-ink/90 text-white text-sm font-semibold transition-colors">
+          Save to Inbox
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD REWARD ==================== -->
+  <div id="reward-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-ink/35 backdrop-blur-[2px] p-4">
+    <div class="bg-surface border border-line rounded-2xl w-full max-w-md p-5 shadow-float animate-fadeScale">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-display font-bold text-base text-ink">New Reward</h2>
+        <button data-close-modal="reward-modal" class="w-8 h-8 rounded-lg hover:bg-subtle text-muted flex items-center justify-center">✕</button>
+      </div>
+
+      <form id="reward-form" class="space-y-4">
+        <div>
+          <label for="reward-title" class="block text-xs font-semibold text-muted mb-1">Reward Name</label>
+          <input id="reward-title" type="text" required maxlength="80" placeholder="e.g., Guilt-free gaming hour"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-line focus:border-slateBlue focus:bg-surface focus:outline-none text-sm text-ink" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-1">
+            <label for="reward-emoji" class="block text-xs font-semibold text-muted mb-1">Icon</label>
+            <input id="reward-emoji" type="text" value="🎮" maxlength="4"
+              class="w-full px-3 py-2.5 text-center rounded-xl bg-canvas border border-line focus:border-slateBlue focus:outline-none text-base" />
+          </div>
+          <div class="col-span-2">
+            <label for="reward-cost" class="block text-xs font-semibold text-muted mb-1">Cost (Gold)</label>
+            <input id="reward-cost" type="number" min="10" max="99999" step="10" value="300" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-line focus:border-gold focus:outline-none text-sm font-semibold text-goldDark" />
+          </div>
+        </div>
+
+        <button type="submit" class="tap-scale w-full py-2.5 rounded-xl bg-ink hover:bg-ink/90 text-white text-sm font-semibold transition-colors">
+          Add to Shop
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SETTINGS, BACKUP & FIREBASE PREP ==================== -->
+  <div id="settings-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-ink/35 backdrop-blur-[2px] p-4">
+    <div class="bg-surface border border-line rounded-2xl w-full max-w-lg p-5 shadow-float animate-fadeScale max-h-[90vh] overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <h2 class="font-display font-bold text-base text-ink">Settings & Data</h2>
+        <button data-close-modal="settings-modal" class="w-8 h-8 rounded-lg hover:bg-subtle text-muted flex items-center justify-center">✕</button>
+      </div>
+
+      <!-- Profile & Preferences -->
+      <form id="settings-profile-form" class="bg-canvas border border-line rounded-xl p-4 space-y-3">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">Profile</h3>
+        <div class="flex items-center gap-2">
+          <input id="settings-name-input" type="text" maxlength="30" required placeholder="Character Name"
+            class="flex-1 px-3 py-2 rounded-lg bg-surface border border-line focus:border-slateBlue focus:outline-none text-sm text-ink" />
+          <button type="submit" class="px-3.5 py-2 rounded-lg bg-ink text-white text-xs font-semibold hover:bg-ink/90">
+            Save
+          </button>
+        </div>
+        <label class="inline-flex items-center gap-2 cursor-pointer select-none pt-1">
+          <input id="settings-sound-toggle" type="checkbox" class="w-4 h-4 rounded accent-sage" />
+          <span class="text-xs text-ink font-medium">Subtle completion chime</span>
+        </label>
+      </form>
+
+      <!-- Backup: Export & Import JSON -->
+      <div class="bg-canvas border border-line rounded-xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">Local Backup (JSON)</h3>
+          <span id="last-export-label" class="text-[11px] text-muted">Last export: Never</span>
+        </div>
+        <p class="text-xs text-muted leading-relaxed">
+          All data auto-saves to your browser's localStorage. Export a JSON backup weekly to keep your progress safe across devices.
+        </p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="export-json-btn" type="button" class="tap-scale py-2 px-3 rounded-lg bg-slateBlue hover:bg-slateBlueDark text-white text-xs font-semibold transition-colors">
+            Export Save File (JSON)
+          </button>
+          <label class="tap-scale cursor-pointer py-2 px-3 rounded-lg bg-surface border border-line hover:bg-subtle text-ink text-xs font-semibold text-center transition-colors">
+            Import Save File
+            <input id="import-json-input" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+        <button id="copy-json-btn" type="button" class="text-xs font-medium text-slateBlue hover:underline">
+          Copy JSON to Clipboard
+        </button>
+      </div>
+
+      <!-- Firebase Firestore Sync Placeholder -->
+      <div class="bg-slateBlueSoft/60 border border-slateBlue/25 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slateBlueDark">Cloud Sync (Firebase Ready)</h3>
+          <span id="sync-status-pill" class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-surface text-muted border border-line">Local Only</span>
+        </div>
+        <p class="text-xs text-ink/80 leading-relaxed">
+          Tasks use the future-proof schema (<code class="bg-surface px-1 py-0.5 rounded text-[11px]">source: "manual" | "watch" | "agent"</code>) and a modular <code class="bg-surface px-1 py-0.5 rounded text-[11px]">CloudSyncAdapter</code> ready for Firebase Firestore.
+        </p>
+      </div>
+
+      <!-- Utility & Safe Reset -->
+      <div class="pt-2 border-t border-line flex items-center justify-between gap-2">
+        <button id="manual-rollover-btn" type="button" class="text-xs font-medium text-muted hover:text-ink underline">
+          Run 4:00 AM Reset Now
+        </button>
+        <button id="reset-save-btn" type="button" class="text-xs font-medium text-muted hover:text-ink underline">
+          Reset All Data
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LEVEL UP CELEBRATION ==================== -->
+  <div id="levelup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-ink/35 backdrop-blur-[2px] p-4">
+    <div class="bg-surface border border-line rounded-2xl w-full max-w-xs p-6 text-center shadow-float animate-fadeScale">
+      <div class="w-12 h-12 rounded-2xl bg-sageSoft text-sage mx-auto flex items-center justify-center text-2xl mb-3">
+        ✨
+      </div>
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-sageDark">Level Up</span>
+      <h2 class="font-display font-bold text-2xl text-ink mt-1">Level <span id="levelup-num">2</span></h2>
+      <p class="text-xs text-muted mt-1.5 leading-relaxed">
+        Steady, guilt-free progress adds up. Nice work!
+      </p>
+      <button data-close-modal="levelup-modal" class="tap-scale mt-5 w-full py-2.5 rounded-xl bg-sage hover:bg-sageDark text-white text-sm font-semibold transition-colors">
+        Continue
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT APPLICATION ==================== -->
+  <script>
+    /**
+     * ============================================================================
+     * 1. MODULAR CONFIGURATION
+     * ============================================================================
+     * Edit CATEGORIES below to add, rename, or re-color categories across the app.
+     */
+    const CATEGORIES = [
+      { id: 'fitness',  name: 'Fitness & Health',  emoji: '🍎', pillBg: 'bg-[#F8ECEB]', pillText: 'text-[#8C3B34]', barColor: 'bg-[#C96B63]' },
+      { id: 'home',     name: 'Home & Chores',     emoji: '🧹', pillBg: 'bg-[#ECF5ED]', pillText: 'text-[#3D7244]', barColor: 'bg-[#4D8B55]' },
+      { id: 'admin',    name: 'Long-Term Admin',   emoji: '📜', pillBg: 'bg-[#FBF5E4]', pillText: 'text-[#966E0C]', barColor: 'bg-[#D4A017]' },
+      { id: 'projects', name: 'Personal Projects', emoji: '🎨', pillBg: 'bg-[#EDF4F8]', pillText: 'text-[#39637D]', barColor: 'bg-[#4A7C9B]' },
+    ];
+
+    const PRIORITIES = [
+      { id: 'urgent',   label: 'Urgent / Important', dot: 'bg-[#D4A017]' },
+      { id: 'longterm', label: 'Long-Term',          dot: 'bg-[#4A7C9B]' },
+      { id: 'nice',     label: 'Nice-to-Have',       dot: 'bg-[#9CA3AF]' },
+    ];
+
+    const EFFORT_TIERS = {
+      quick:  { id: 'quick',  label: 'Quick Win',  time: '5–15m',  xp: 15, gold: 50 },
+      medium: { id: 'medium', label: 'Medium',     time: '30–60m', xp: 35, gold: 120 },
+      deep:   { id: 'deep',   label: 'Deep Focus', time: '1h+',    xp: 75, gold: 300 },
+    };
+
+    /**
+     * ============================================================================
+     * 2. FIREBASE FIRESTORE SYNC PLACEHOLDER
+     * ============================================================================
+     * To enable automatic sync across phone, laptop, smartwatch, or AI agents:
+     * 1. Add Firebase modular SDK scripts (<script type="module">) in <head>.
+     * 2. Paste your Firebase config below and flip `enabled: true`.
+     * 3. Implement `pushState` (setDoc) and `subscribe` (onSnapshot) to sync `state`.
+     */
+    const CloudSyncAdapter = {
+      enabled: false,
+      firebaseConfig: {
+        apiKey: '',
+        authDomain: '',
+        projectId: '',
+        storageBucket: '',
+        messagingSenderId: '',
+        appId: '',
+      },
+      userId: 'default_adventurer',
+
+      async init() {
+        if (!this.enabled || !this.firebaseConfig.projectId) {
+          return { connected: false, label: 'Local Only' };
+        }
+        try {
+          // TODO: const app = initializeApp(this.firebaseConfig);
+          // TODO: this.db = getFirestore(app);
+          return { connected: true, label: 'Firestore Connected' };
+        } catch (err) {
+          console.error('CloudSyncAdapter init error:', err);
+          return { connected: false, label: 'Local Fallback' };
+        }
+      },
+
+      async pushState(stateObj) {
+        if (!this.enabled) return;
+        try {
+          // TODO: await setDoc(doc(this.db, 'users', this.userId, 'app', 'lifeRpgState'), {
+          //   ...stateObj,
+          //   updatedAt: Date.now()
+          // });
+        } catch (err) {
+          console.error('CloudSyncAdapter pushState error:', err);
+        }
+      },
+
+      subscribe(onRemoteUpdate) {
+        if (!this.enabled) return () => {};
+        // TODO: return onSnapshot(docRef, (snap) => { if (snap.exists()) onRemoteUpdate(snap.data()); });
+        return () => {};
+      },
+    };
+
+    /**
+     * ============================================================================
+     * 3. SUBTLE WEB AUDIO CHIME (Zero external audio files)
+     * ============================================================================
+     */
+    const SubtleAudio = {
+      ctx: null,
+      getCtx() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+      },
+      tone(freq, offset, dur, vol = 0.08) {
+        if (!state.settings.soundEnabled) return;
+        const ctx = this.getCtx();
+        if (!ctx) return;
+        try {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + offset);
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
+          gain.gain.exponentialRampToValueAtTime(vol, ctx.currentTime + offset + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + offset);
+          osc.stop(ctx.currentTime + offset + dur + 0.02);
+        } catch (e) {}
+      },
+      playComplete() {
+        this.tone(587.33, 0, 0.14, 0.07);    // D5
+        this.tone(880.00, 0.07, 0.22, 0.07); // A5
+      },
+      playLevelUp() {
+        this.tone(523.25, 0.00, 0.16, 0.08);
+        this.tone(659.25, 0.08, 0.16, 0.08);
+        this.tone(783.99, 0.16, 0.16, 0.08);
+        this.tone(1046.5, 0.24, 0.35, 0.09);
+      },
+    };
+
+    /**
+     * ============================================================================
+     * 4. LOGICAL DAY (4:00 AM RESET) & STATE MANAGEMENT
+     * ============================================================================
+     */
+    const STORAGE_KEY = 'lifeRpg_state_v1';
+
+    /**
+     * Returns YYYY-MM-DD shifted back by 4 hours so the "day" rolls over at 4:00 AM.
+     */
+    function getLogicalDayKey(dateObj = new Date()) {
+      const shifted = new Date(dateObj.getTime() - 4 * 60 * 60 * 1000);
+      const y = shifted.getFullYear();
+      const m = String(shifted.getMonth() + 1).padStart(2, '0');
+      const d = String(shifted.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function xpNeededForLevel(level) {
+      return 100 + (level - 1) * 50;
+    }
+
+    /**
+     * Factory for future-proof task/idea items.
+     */
+    function createItem(overrides = {}) {
+      return {
+        id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: '',
+        notes: '',
+        status: 'inbox', // "inbox" | "today" | "backlog" | "waiting" | "done"
+        isHabit: false,
+        category: null,
+        priority: null,
+        effort: 'quick',
+        followUpDate: null,
+        source: 'manual', // "manual" | "watch" | "agent"
+        createdAt: new Date().toISOString(),
+        completedAt: null,
+        fromYesterday: false,
+        ...overrides,
+      };
+    }
+
+    function getDefaultState() {
+      const todayKey = getLogicalDayKey();
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + 3);
+      const futureKey = futureDate.toISOString().slice(0, 10);
+
+      return {
+        version: 1,
+        meta: {
+          lastLogicalDay: todayKey,
+          lastExportAt: Date.now(), // Triggers subtle gear dot after 7 days without export
+        },
+        profile: {
+          name: 'Adventurer',
+          level: 1,
+          xp: 0,
+          gold: 100,
+          daysCheckedIn: 0,
+          lastCheckInDay: null,
+          xpByCategory: { fitness: 0, home: 0, admin: 0, projects: 0 },
+        },
+        settings: {
+          soundEnabled: true,
+        },
+        items: [
+          createItem({
+            id: 'starter_h1',
+            title: '20-minute walk or stretch',
+            notes: 'Keep it light—even a loop around the block counts.',
+            status: 'today',
+            isHabit: true,
+            category: 'fitness',
+            priority: 'longterm',
+            effort: 'quick',
+          }),
+          createItem({
+            id: 'starter_h2',
+            title: '10-minute evening desk & kitchen reset',
+            notes: '',
+            status: 'today',
+            isHabit: true,
+            category: 'home',
+            priority: 'longterm',
+            effort: 'quick',
+          }),
+          createItem({
+            id: 'starter_t1',
+            title: 'Sketch out next milestone for personal project',
+            notes: 'Jot down 3 bullet points for what to build next.',
+            status: 'today',
+            isHabit: false,
+            category: 'projects',
+            priority: 'urgent',
+            effort: 'medium',
+          }),
+          createItem({
+            id: 'starter_i1',
+            title: 'Look into ergonomic desk lamp ideas',
+            notes: 'Warm dimming preferred for late-night reading.',
+            status: 'inbox',
+            isHabit: false,
+            category: null,
+            priority: null,
+            effort: 'quick',
+          }),
+          createItem({
+            id: 'starter_b1',
+            title: 'Organize tax receipts & cloud folders',
+            notes: '',
+            status: 'backlog',
+            isHabit: false,
+            category: 'admin',
+            priority: 'longterm',
+            effort: 'deep',
+          }),
+          createItem({
+            id: 'starter_w1',
+            title: 'Check in on utility bill auto-pay',
+            notes: 'Confirm the new billing cycle went through.',
+            status: 'waiting',
+            isHabit: false,
+            category: 'admin',
+            priority: 'nice',
+            effort: 'quick',
+            followUpDate: futureKey,
+          }),
+        ],
+        rewards: [
+          { id: 'rew_1', title: 'Specialty coffee or treat', emoji: '☕', cost: 150 },
+          { id: 'rew_2', title: 'Guilt-free gaming hour', emoji: '🎮', cost: 300 },
+          { id: 'rew_3', title: 'Cozy movie & takeaway night', emoji: '🍿', cost: 500 },
+        ],
+        redemptionLog: [],
+      };
+    }
+
+    let state = loadState();
+    let ui = {
+      activeTab: 'today',
+      expandedItemId: null,
+      yesterdayCollapsed: false,
+      completedTodayOpen: false,
+      questSubTab: 'backlog', // 'backlog' | 'waiting'
+      filterCategory: 'all',
+      filterPriority: 'all',
+      filterEffort: 'all',
+      resetArmed: false,
+    };
+
+    // Undo state for 4-second toast
+    let currentUndoTimer = null;
+    let currentUndoAction = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return getDefaultState();
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.profile || !Array.isArray(parsed.items)) return getDefaultState();
+        return parsed;
+      } catch (err) {
+        console.error('Load state failed:', err);
+        return getDefaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        CloudSyncAdapter.pushState(state);
+      } catch (err) {
+        console.error('Save state failed:', err);
+      }
+    }
+
+    /**
+     * Runs the gentle 4:00 AM rollover when the logical day advances.
+     * - Daily habits automatically uncheck.
+     * - Unfinished non-habit items in Today move softly into the "From Yesterday" banner.
+     */
+    function checkFourAmRollover(force = false) {
+      const currentDay = getLogicalDayKey();
+      if (!force && state.meta.lastLogicalDay === currentDay) return false;
+
+      state.items.forEach((item) => {
+        if (item.isHabit) {
+          item.completedAt = null;
+          item.status = 'today';
+          item.fromYesterday = false;
+        } else if (item.status === 'today' && !item.completedAt) {
+          item.fromYesterday = true;
+        }
+      });
+
+      state.meta.lastLogicalDay = currentDay;
+      saveState();
+      return true;
+    }
+
+    /**
+     * ============================================================================
+     * 5. VISUAL CELEBRATION & 4-SECOND UNDO TOAST
+     * ============================================================================
+     */
+    function spawnCelebration(x, y, colors = ['#4D8B55', '#D4A017', '#4A7C9B']) {
+      const layer = document.getElementById('particle-layer');
+      for (let i = 0; i < 10; i++) {
+        const dot = document.createElement('span');
+        const size = 5 + Math.random() * 5;
+        dot.className = 'fixed rounded-full animate-sparkleUp';
+        dot.style.width = `${size}px`;
+        dot.style.height = `${size}px`;
+        dot.style.backgroundColor = colors[i % colors.length];
+        dot.style.left = `${x + (Math.random() * 24 - 12)}px`;
+        dot.style.top = `${y + (Math.random() * 14 - 7)}px`;
+        dot.style.setProperty('--tx', `${Math.random() * 70 - 35}px`);
+        dot.style.setProperty('--tx-end', `${Math.random() * 110 - 55}px`);
+        dot.style.animationDelay = `${Math.random() * 0.08}s`;
+        layer.appendChild(dot);
+        setTimeout(() => dot.remove(), 950);
+      }
+    }
+
+    function showToast(message, undoFn = null) {
+      const container = document.getElementById('toast-container');
+      container.innerHTML = '';
+      if (currentUndoTimer) clearTimeout(currentUndoTimer);
+      currentUndoAction = undoFn;
+
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto bg-ink text-white px-4 py-2.5 rounded-xl shadow-float text-xs sm:text-sm font-medium flex items-center justify-between gap-4 animate-fadeScale w-auto max-w-full';
+
+      const msgSpan = document.createElement('span');
+      msgSpan.textContent = message;
+      el.appendChild(msgSpan);
+
+      if (undoFn) {
+        const btn = document.createElement('button');
+        btn.textContent = 'Undo';
+        btn.className = 'text-gold font-semibold hover:underline shrink-0 pl-2 border-l border-white/20';
+        btn.addEventListener('click', () => {
+          if (currentUndoAction) {
+            currentUndoAction();
+            currentUndoAction = null;
+          }
+          clearTimeout(currentUndoTimer);
+          el.remove();
+        });
+        el.appendChild(btn);
+      }
+
+      container.appendChild(el);
+
+      currentUndoTimer = setTimeout(() => {
+        el.style.transition = 'opacity 0.2s ease, transform 0.2s ease';
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+        currentUndoAction = null;
+      }, 4000);
+    }
+
+    /**
+     * ============================================================================
+     * 6. CORE ACTIONS (COMPLETE, UNDO, MOVE, REDEEM)
+     * ============================================================================
+     */
+    function completeItem(id, event) {
+      const item = state.items.find((i) => i.id === id);
+      if (!item) return;
+
+      const isAlreadyDone = item.isHabit ? Boolean(item.completedAt) : item.status === 'done';
+      if (isAlreadyDone) {
+        // Uncheck gently without punishment
+        const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
+        item.completedAt = null;
+        if (!item.isHabit) item.status = 'today';
+        state.profile.xp = Math.max(0, state.profile.xp - tier.xp);
+        state.profile.gold = Math.max(0, state.profile.gold - tier.gold);
+        if (item.category && state.profile.xpByCategory[item.category] != null) {
+          state.profile.xpByCategory[item.category] = Math.max(0, state.profile.xpByCategory[item.category] - tier.xp);
+        }
+        saveState();
+        renderAll();
+        showToast('Marked incomplete.');
+        return;
+      }
+
+      // Snapshot for exact 4-second Undo
+      const prevProfile = JSON.parse(JSON.stringify(state.profile));
+      const prevItem = JSON.parse(JSON.stringify(item));
+
+      const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
+      item.completedAt = new Date().toISOString();
+      item.fromYesterday = false;
+      if (!item.isHabit) item.status = 'done';
+
+      // Award XP & Gold
+      state.profile.xp += tier.xp;
+      state.profile.gold += tier.gold;
+      if (item.category) {
+        state.profile.xpByCategory[item.category] = (state.profile.xpByCategory[item.category] || 0) + tier.xp;
+      }
+
+      // Guilt-free cumulative Days Checked In
+      const todayKey = getLogicalDayKey();
+      if (state.profile.lastCheckInDay !== todayKey) {
+        state.profile.daysCheckedIn += 1;
+        state.profile.lastCheckInDay = todayKey;
+      }
+
+      // Check Level Up
+      let leveledUp = false;
+      while (state.profile.xp >= xpNeededForLevel(state.profile.level)) {
+        state.profile.xp -= xpNeededForLevel(state.profile.level);
+        state.profile.level += 1;
+        leveledUp = true;
+      }
+
+      // Visual & Audio Feedback
+      const rect = event?.currentTarget?.getBoundingClientRect();
+      const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+      const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+      spawnCelebration(x, y);
+
+      if (leveledUp) {
+        SubtleAudio.playLevelUp();
+        document.getElementById('levelup-num').textContent = state.profile.level;
+        openModal('levelup-modal');
+      } else {
+        SubtleAudio.playComplete();
+      }
+
+      saveState();
+      renderAll();
+
+      showToast(`Completed! +${tier.xp} XP · +${tier.gold} Gold`, () => {
+        state.profile = prevProfile;
+        const idx = state.items.findIndex((i) => i.id === id);
+        if (idx !== -1) state.items[idx] = prevItem;
+        saveState();
+        renderAll();
+      });
+    }
+
+    function moveItemStatus(id, newStatus, toastMsg) {
+      const item = state.items.find((i) => i.id === id);
+      if (!item) return;
+      item.status = newStatus;
+      item.fromYesterday = false;
+      if (newStatus === 'today' || newStatus === 'backlog') {
+        item.completedAt = null;
+      }
+      saveState();
+      renderAll();
+      if (toastMsg) showToast(toastMsg);
+    }
+
+    function deleteItem(id) {
+      const idx = state.items.findIndex((i) => i.id === id);
+      if (idx === -1) return;
+      const removed = state.items[idx];
+      state.items.splice(idx, 1);
+      if (ui.expandedItemId === id) ui.expandedItemId = null;
+      saveState();
+      renderAll();
+      showToast('Item deleted.', () => {
+        state.items.splice(idx, 0, removed);
+        saveState();
+        renderAll();
+      });
+    }
+
+    function redeemReward(rewardId, event) {
+      const reward = state.rewards.find((r) => r.id === rewardId);
+      if (!reward) return;
+
+      if (state.profile.gold < reward.cost) {
+        showToast(`Need ${reward.cost - state.profile.gold} more Gold for this reward.`);
+        return;
+      }
+
+      const prevGold = state.profile.gold;
+      const logEntry = {
+        id: 'log_' + Date.now(),
+        title: reward.title,
+        emoji: reward.emoji || '🎁',
+        cost: reward.cost,
+        timestamp: new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      };
+
+      state.profile.gold -= reward.cost;
+      state.redemptionLog.unshift(logEntry);
+      if (state.redemptionLog.length > 60) state.redemptionLog.pop();
+
+      const rect = event?.currentTarget?.getBoundingClientRect();
+      const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+      const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+      spawnCelebration(x, y, ['#D4A017', '#4D8B55']);
+      SubtleAudio.playComplete();
+
+      saveState();
+      renderAll();
+
+      showToast(`Redeemed "${reward.title}" (-${reward.cost} Gold)`, () => {
+        state.profile.gold = prevGold;
+        state.redemptionLog = state.redemptionLog.filter((l) => l.id !== logEntry.id);
+        saveState();
+        renderAll();
+      });
+    }
+
+    function deleteReward(rewardId) {
+      state.rewards = state.rewards.filter((r) => r.id !== rewardId);
+      saveState();
+      renderShop();
+      showToast('Reward removed.');
+    }
+
+    /**
+     * ============================================================================
+     * 7. HELPER QUERIES & RENDERING
+     * ============================================================================
+     */
+    function getCategory(id) {
+      return CATEGORIES.find((c) => c.id === id) || null;
+    }
+
+    function getPriority(id) {
+      return PRIORITIES.find((p) => p.id === id) || null;
+    }
+
+    function isCheckInDue(item, todayKey) {
+      return Boolean(item.followUpDate && item.followUpDate <= todayKey && item.status !== 'done' && !item.isHabit);
+    }
+
+    function isFutureWaiting(item, todayKey) {
+      return Boolean(item.status !== 'done' && !item.isHabit && (item.status === 'waiting' || (item.followUpDate && item.followUpDate > todayKey)));
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function renderHUD() {
+      const { name, level, xp, gold, daysCheckedIn } = state.profile;
+      const needed = xpNeededForLevel(level);
+      const pct = Math.min(100, Math.round((xp / needed) * 100));
+
+      // Mobile HUD
+      document.getElementById('mob-level').textContent = level;
+      document.getElementById('mob-xp-bar').style.width = `${pct}%`;
+      document.getElementById('mob-gold').textContent = gold.toLocaleString();
+
+      // Desktop Sidebar
+      document.getElementById('desk-player-name').textContent = name;
+      document.getElementById('desk-level').textContent = level;
+      document.getElementById('desk-gold').textContent = gold.toLocaleString();
+      document.getElementById('desk-xp-text').textContent = `${xp} / ${needed}`;
+      document.getElementById('desk-xp-bar').style.width = `${pct}%`;
+      document.getElementById('sidebar-days-checked').textContent = `${daysCheckedIn} ${daysCheckedIn === 1 ? 'day' : 'days'} checked in`;
+
+      // 7-day Export Reminder Dot on Gear Icon
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const needsExport = !state.meta.lastExportAt || (Date.now() - state.meta.lastExportAt > sevenDaysMs);
+      document.querySelectorAll('.export-reminder-dot').forEach((dot) => {
+        dot.classList.toggle('hidden', !needsExport);
+      });
+
+      // Tab Badges
+      const todayKey = getLogicalDayKey();
+      const todayCount = state.items.filter((i) => !i.isHabit && !i.fromYesterday && (i.status === 'today' || isCheckInDue(i, todayKey))).length;
+      const inboxCount = state.items.filter((i) => i.status === 'inbox' && !i.isHabit).length;
+      const backlogCount = state.items.filter((i) => i.status === 'backlog' && !i.isHabit && !isCheckInDue(i, todayKey)).length;
+
+      document.getElementById('badge-today').textContent = todayCount;
+      document.getElementById('badge-inbox').textContent = inboxCount;
+      document.getElementById('badge-quests').textContent = backlogCount;
+
+      const mobInboxBadge = document.getElementById('mob-badge-inbox');
+      mobInboxBadge.textContent = inboxCount;
+      mobInboxBadge.classList.toggle('hidden', inboxCount === 0);
+    }
+
+    function renderNavigation() {
+      const titles = {
+        today:  { title: 'Today',  sub: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) },
+        inbox:  { title: 'Inbox',  sub: 'Zero-friction scratchpad for raw ideas and quick notes' },
+        quests: { title: 'Quests', sub: 'Filter by category, priority, or effort to pick your next focus' },
+        shop:   { title: 'Shop',   sub: 'Rewards & guilt-free character stats' },
+      };
+
+      document.getElementById('page-title').textContent = titles[ui.activeTab].title;
+      document.getElementById('page-subtitle').textContent = titles[ui.activeTab].sub;
+
+      // Desktop sidebar active states
+      document.querySelectorAll('.desk-nav-btn').forEach((btn) => {
+        const active = btn.dataset.tab === ui.activeTab;
+        btn.className = `desk-nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors ${
+          active ? 'bg-subtle text-ink font-semibold' : 'text-muted hover:bg-subtle/60 hover:text-ink font-medium'
+        }`;
+      });
+
+      // Mobile bottom tab bar active states
+      document.querySelectorAll('.mob-nav-btn').forEach((btn) => {
+        const active = btn.dataset.tab === ui.activeTab;
+        btn.className = `mob-nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+          active ? 'text-slateBlue bg-slateBlueSoft/60' : 'text-muted hover:text-ink'
+        }`;
+      });
+
+      // Toggle views
+      ['today', 'inbox', 'quests', 'shop'].forEach((t) => {
+        document.getElementById(`view-${t}`).classList.toggle('hidden', ui.activeTab !== t);
+      });
+    }
+
+    /**
+     * Builds the expandable plain-text Notes & Inline Editor panel for any item.
+     */
+    function buildExpandedPanelHTML(item) {
+      const catOptions = `<option value="">No Category</option>` + CATEGORIES.map((c) =>
+        `<option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
+      ).join('');
+
+      const priOptions = `<option value="">No Priority</option>` + PRIORITIES.map((p) =>
+        `<option value="${p.id}" ${item.priority === p.id ? 'selected' : ''}>${p.label}</option>`
+      ).join('');
+
+      const effOptions = Object.values(EFFORT_TIERS).map((e) =>
+        `<option value="${e.id}" ${item.effort === e.id ? 'selected' : ''}>${e.label} (${e.xp} XP / ${e.gold}g)</option>`
+      ).join('');
+
+      return `
+        <div class="mt-3 pt-3 border-t border-line space-y-3" data-expanded-panel="${item.id}">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] font-semibold uppercase tracking-wider text-muted">Notes</label>
+              <span id="note-status-${item.id}" class="text-[11px] text-sage opacity-0 transition-opacity">Saved</span>
+            </div>
+            <textarea data-note-id="${item.id}" rows="3" placeholder="Jot down rough thoughts, links, or next steps…"
+              class="item-note-area w-full px-3 py-2 rounded-lg bg-canvas border border-line focus:border-slateBlue focus:bg-surface focus:outline-none text-xs text-ink leading-relaxed resize-y">${escapeHTML(item.notes)}</textarea>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Category</label>
+              <select data-field="category" data-id="${item.id}" class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none">
+                ${catOptions}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Priority</label>
+              <select data-field="priority" data-id="${item.id}" class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none">
+                ${priOptions}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Effort</label>
+              <select data-field="effort" data-id="${item.id}" class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none">
+                ${effOptions}
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Check-in Date</label>
+              <input type="date" data-field="followUpDate" data-id="${item.id}" value="${item.followUpDate || ''}"
+                class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-[11px] text-muted">Source: ${escapeHTML(item.source || 'manual')}</span>
+            <button data-delete-id="${item.id}" class="delete-item-btn text-xs font-medium text-muted hover:text-ink underline">
+              Delete
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * Reusable clean card for Today Quests, Habits, Inbox, and Backlog.
+     */
+    function buildItemCardHTML(item, context = 'today') {
+      const todayKey = getLogicalDayKey();
+      const isDone = item.isHabit ? Boolean(item.completedAt) : item.status === 'done';
+      const isExpanded = ui.expandedItemId === item.id;
+      const cat = getCategory(item.category);
+      const pri = getPriority(item.priority);
+      const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
+      const checkInDue = isCheckInDue(item, todayKey);
+
+      const metaBadges = [];
+      if (checkInDue && context === 'today') {
+        metaBadges.push(`<span class="px-2 py-0.5 rounded-md bg-slateBlueSoft text-slateBlueDark text-[11px] font-semibold">Check-in</span>`);
+      }
+      if (cat) {
+        metaBadges.push(`<span class="px-2 py-0.5 rounded-md ${cat.pillBg} ${cat.pillText} text-[11px] font-medium">${cat.emoji} ${cat.name}</span>`);
+      }
+      if (pri && context !== 'inbox') {
+        metaBadges.push(`<span class="inline-flex items-center gap-1 text-[11px] text-muted"><span class="w-1.5 h-1.5 rounded-full ${pri.dot}"></span>${pri.label}</span>`);
+      }
+      if (context !== 'inbox') {
+        metaBadges.push(`<span class="text-[11px] text-muted">${tier.label} · +${tier.xp} XP</span>`);
+      }
+      if (item.followUpDate && context === 'quests') {
+        metaBadges.push(`<span class="text-[11px] text-slateBlue font-medium">📅 ${item.followUpDate}</span>`);
+      }
+      if (item.notes && !isExpanded) {
+        metaBadges.push(`<span class="text-[11px] text-muted" title="Has notes">📝</span>`);
+      }
+
+      // Context-specific right-side quick actions
+      let actionButtons = '';
+      if (context === 'inbox') {
+        actionButtons = `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button data-move-today="${item.id}" class="move-today-btn tap-scale px-2.5 py-1.5 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
+              Move to Today
+            </button>
+            <button data-promote-id="${item.id}" class="promote-quest-btn tap-scale px-2.5 py-1.5 rounded-lg bg-slateBlueSoft hover:bg-slateBlue/20 text-xs font-semibold text-slateBlueDark transition-colors">
+              Promote
+            </button>
+          </div>
+        `;
+      } else if (context === 'quests') {
+        actionButtons = `
+          <button data-move-today="${item.id}" class="move-today-btn tap-scale shrink-0 px-2.5 py-1.5 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
+            Move to Today
+          </button>
+        `;
+      }
+
+      return `
+        <article class="bg-surface border ${isExpanded ? 'border-slateBlue/50 ring-1 ring-slateBlue/15' : 'border-line'} rounded-xl p-3.5 shadow-card transition-all">
+          <div class="flex items-start gap-3">
+            ${context !== 'inbox' ? `
+              <button data-complete-id="${item.id}" aria-label="Toggle completion"
+                class="complete-item-btn tap-scale mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                  isDone
+                    ? 'bg-sage border-sage text-white'
+                    : 'bg-surface border-muted/40 hover:border-sage text-transparent'
+                }">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                </svg>
+              </button>
+            ` : `
+              <span class="mt-1.5 w-2 h-2 rounded-full bg-line shrink-0"></span>
+            `}
+
+            <!-- Clickable Body to Expand Notes & Inline Controls -->
+            <div data-expand-id="${item.id}" class="expand-trigger flex-1 min-w-0 cursor-pointer select-none">
+              <div class="text-sm font-medium leading-snug ${isDone ? 'line-through text-muted' : 'text-ink'}">
+                ${escapeHTML(item.title)}
+              </div>
+              ${metaBadges.length ? `<div class="flex flex-wrap items-center gap-1.5 mt-1.5">${metaBadges.join('')}</div>` : ''}
+            </div>
+
+            ${actionButtons}
+          </div>
+
+          ${isExpanded ? buildExpandedPanelHTML(item) : ''}
+        </article>
+      `;
+    }
+
+    function renderToday() {
+      const todayKey = getLogicalDayKey();
+
+      // 1. "From Yesterday" Banner
+      const yesterdayItems = state.items.filter((i) => !i.isHabit && i.fromYesterday && i.status === 'today' && !i.completedAt);
+      const yBanner = document.getElementById('yesterday-banner');
+      const yList = document.getElementById('yesterday-list');
+
+      if (yesterdayItems.length > 0) {
+        yBanner.classList.remove('hidden');
+        document.getElementById('yesterday-count-label').textContent = `(${yesterdayItems.length} ${yesterdayItems.length === 1 ? 'item' : 'items'} carried over gently)`;
+        document.getElementById('yesterday-chevron').style.transform = ui.yesterdayCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+        yList.classList.toggle('hidden', ui.yesterdayCollapsed);
+
+        yList.innerHTML = yesterdayItems.map((item) => `
+          <div class="bg-surface border border-line rounded-xl px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span class="text-xs sm:text-sm font-medium text-ink">${escapeHTML(item.title)}</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button data-keep-today="${item.id}" class="keep-today-btn tap-scale px-2.5 py-1 rounded-lg bg-sageSoft hover:bg-sage/20 text-sageDark text-xs font-semibold transition-colors">
+                Keep for Today
+              </button>
+              <button data-move-backlog="${item.id}" class="move-backlog-btn tap-scale px-2.5 py-1 rounded-lg bg-subtle hover:bg-line/70 text-muted hover:text-ink text-xs font-semibold transition-colors">
+                Move to Quests
+              </button>
+            </div>
+          </div>
+        `).join('');
+      } else {
+        yBanner.classList.add('hidden');
+      }
+
+      // 2. Today's Active Quests + Surfaced Check-ins
+      const activeToday = state.items.filter((i) =>
+        !i.isHabit && !i.fromYesterday && i.status !== 'done' && (i.status === 'today' || isCheckInDue(i, todayKey))
+      );
+      document.getElementById('today-quests-counter').textContent = `${activeToday.length} remaining`;
+
+      const questListEl = document.getElementById('today-quest-list');
+      if (activeToday.length === 0) {
+        questListEl.innerHTML = `
+          <div class="bg-surface border border-dashed border-line rounded-xl p-8 text-center">
+            <div class="w-10 h-10 rounded-full bg-sageSoft text-sage mx-auto flex items-center justify-center text-lg mb-2.5">🌿</div>
+            <p class="font-display font-semibold text-sm text-ink">All clear for today</p>
+            <p class="text-xs text-muted mt-1 max-w-xs mx-auto leading-relaxed">
+              Enjoy the quiet space. Pull a quest from your backlog whenever you feel ready, or take a well-earned break.
+            </p>
+          </div>
+        `;
+      } else {
+        questListEl.innerHTML = activeToday.map((i) => buildItemCardHTML(i, 'today')).join('');
+      }
+
+      // 3. Completed Today (Non-habits completed during current logical day)
+      const completedToday = state.items.filter((i) =>
+        !i.isHabit && i.status === 'done' && i.completedAt && getLogicalDayKey(new Date(i.completedAt)) === todayKey
+      );
+      const compWrapper = document.getElementById('today-completed-wrapper');
+      const compList = document.getElementById('today-completed-list');
+      document.getElementById('today-completed-count').textContent = completedToday.length;
+
+      if (completedToday.length > 0) {
+        compWrapper.classList.remove('hidden');
+        compList.classList.toggle('hidden', !ui.completedTodayOpen);
+        compList.innerHTML = completedToday.map((i) => buildItemCardHTML(i, 'today')).join('');
+      } else {
+        compWrapper.classList.add('hidden');
+      }
+
+      // 4. Daily Habits
+      const habits = state.items.filter((i) => i.isHabit);
+      const habitListEl = document.getElementById('today-habit-list');
+      if (habits.length === 0) {
+        habitListEl.innerHTML = `
+          <div class="bg-surface border border-dashed border-line rounded-xl p-6 text-center">
+            <p class="text-xs text-muted">No daily habits yet. Add gentle routines that reset automatically at 4:00 AM.</p>
+          </div>
+        `;
+      } else {
+        // Uncompleted habits first
+        habits.sort((a, b) => Boolean(a.completedAt) - Boolean(b.completedAt));
+        habitListEl.innerHTML = habits.map((h) => buildItemCardHTML(h, 'habit')).join('');
+      }
+
+      bindItemInteractions();
+    }
+
+    function renderInbox() {
+      const inboxItems = state.items.filter((i) => i.status === 'inbox' && !i.isHabit);
+      const listEl = document.getElementById('inbox-list');
+
+      if (inboxItems.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-surface border border-dashed border-line rounded-xl p-10 text-center">
+            <div class="text-2xl mb-2">📥</div>
+            <p class="font-display font-semibold text-sm text-ink">Inbox is clear</p>
+            <p class="text-xs text-muted mt-1">Drop raw thoughts, links, or quick tasks here anytime without categorizing.</p>
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = inboxItems.map((i) => buildItemCardHTML(i, 'inbox')).join('');
+      }
+
+      bindItemInteractions();
+    }
+
+    function renderQuests() {
+      const todayKey = getLogicalDayKey();
+
+      // Update sub-tab styling
+      document.querySelectorAll('.quest-subtab-btn').forEach((btn) => {
+        const active = btn.dataset.questSubtab === ui.questSubTab;
+        btn.className = `quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+          active ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink'
+        }`;
+      });
+
+      const waitingItems = state.items.filter((i) => isFutureWaiting(i, todayKey));
+      document.getElementById('waiting-count-pill').textContent = waitingItems.length;
+
+      // Render Filter Pills
+      const hasActiveFilter = ui.filterCategory !== 'all' || ui.filterPriority !== 'all' || ui.filterEffort !== 'all';
+      document.getElementById('clear-quest-filters-btn').classList.toggle('hidden', !hasActiveFilter);
+
+      // Category Pills
+      document.getElementById('filter-category-pills').innerHTML = [
+        `<button data-f-cat="all" class="f-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterCategory === 'all' ? 'bg-ink text-white' : 'bg-subtle text-muted hover:text-ink'}">All</button>`,
+        ...CATEGORIES.map((c) => `
+          <button data-f-cat="${c.id}" class="f-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterCategory === c.id ? 'bg-slateBlue text-white' : 'bg-subtle text-ink hover:bg-line/70'}">
+            ${c.emoji} ${c.name}
+          </button>
+        `),
+      ].join('');
+
+      // Priority Pills
+      document.getElementById('filter-priority-pills').innerHTML = [
+        `<button data-f-pri="all" class="f-pri-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterPriority === 'all' ? 'bg-ink text-white' : 'bg-subtle text-muted hover:text-ink'}">All</button>`,
+        ...PRIORITIES.map((p) => `
+          <button data-f-pri="${p.id}" class="f-pri-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterPriority === p.id ? 'bg-slateBlue text-white' : 'bg-subtle text-ink hover:bg-line/70'}">
+            ${p.label}
+          </button>
+        `),
+      ].join('');
+
+      // Effort Pills
+      document.getElementById('filter-effort-pills').innerHTML = [
+        `<button data-f-eff="all" class="f-eff-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterEffort === 'all' ? 'bg-ink text-white' : 'bg-subtle text-muted hover:text-ink'}">All</button>`,
+        ...Object.values(EFFORT_TIERS).map((e) => `
+          <button data-f-eff="${e.id}" class="f-eff-btn px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition-colors ${ui.filterEffort === e.id ? 'bg-slateBlue text-white' : 'bg-subtle text-ink hover:bg-line/70'}">
+            ${e.label} (${e.time})
+          </button>
+        `),
+      ].join('');
+
+      // Filter list
+      let pool = ui.questSubTab === 'waiting'
+        ? waitingItems
+        : state.items.filter((i) => i.status === 'backlog' && !i.isHabit && !isFutureWaiting(i, todayKey));
+
+      pool = pool.filter((i) => {
+        if (ui.filterCategory !== 'all' && i.category !== ui.filterCategory) return false;
+        if (ui.filterPriority !== 'all' && i.priority !== ui.filterPriority) return false;
+        if (ui.filterEffort !== 'all' && i.effort !== ui.filterEffort) return false;
+        return true;
+      });
+
+      const listEl = document.getElementById('quests-backlog-list');
+      if (pool.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-surface border border-dashed border-line rounded-xl p-8 text-center">
+            <p class="font-display font-semibold text-sm text-ink">No matching quests</p>
+            <p class="text-xs text-muted mt-1">
+              ${ui.questSubTab === 'waiting'
+                ? 'Items with a future follow-up date stay tucked here until their check-in day arrives.'
+                : 'Try adjusting your filters or promote an item from your Inbox.'}
+            </p>
+          </div>
+        `;
+      } else {
+        listEl.innerHTML = pool.map((i) => buildItemCardHTML(i, 'quests')).join('');
+      }
+
+      // Bind filter pill clicks
+      document.querySelectorAll('.f-cat-btn').forEach((b) => b.addEventListener('click', () => { ui.filterCategory = b.dataset.fCat; renderQuests(); }));
+      document.querySelectorAll('.f-pri-btn').forEach((b) => b.addEventListener('click', () => { ui.filterPriority = b.dataset.fPri; renderQuests(); }));
+      document.querySelectorAll('.f-eff-btn').forEach((b) => b.addEventListener('click', () => { ui.filterEffort = b.dataset.fEff; renderQuests(); }));
+
+      bindItemInteractions();
+    }
+
+    function renderShop() {
+      document.getElementById('shop-player-name').textContent = state.profile.name;
+      document.getElementById('shop-level').textContent = state.profile.level;
+      document.getElementById('stat-days-checked').textContent = state.profile.daysCheckedIn;
+      document.getElementById('shop-gold-balance').textContent = state.profile.gold.toLocaleString();
+
+      // Category XP Breakdown
+      const maxXP = Math.max(100, ...CATEGORIES.map((c) => state.profile.xpByCategory[c.id] || 0));
+      document.getElementById('shop-category-stats').innerHTML = CATEGORIES.map((c) => {
+        const val = state.profile.xpByCategory[c.id] || 0;
+        const pct = Math.min(100, Math.round((val / maxXP) * 100));
+        return `
+          <div class="bg-canvas border border-line rounded-xl p-3">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-medium text-ink">${c.emoji} ${c.name}</span>
+              <span class="font-semibold text-muted">${val} XP</span>
+            </div>
+            <div class="w-full h-1.5 bg-line/70 rounded-full overflow-hidden">
+              <div class="h-full ${c.barColor} rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Reward Cards
+      const grid = document.getElementById('shop-reward-grid');
+      if (state.rewards.length === 0) {
+        grid.innerHTML = `<div class="sm:col-span-2 bg-surface border border-dashed border-line rounded-xl p-8 text-center text-xs text-muted">No rewards created yet. Add something you enjoy!</div>`;
+      } else {
+        grid.innerHTML = state.rewards.map((r) => {
+          const canAfford = state.profile.gold >= r.cost;
+          return `
+            <div class="bg-surface border border-line rounded-xl p-4 shadow-card flex flex-col justify-between gap-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-xl bg-canvas border border-line flex items-center justify-center text-xl shrink-0">
+                    ${escapeHTML(r.emoji || '🎁')}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-semibold text-ink leading-snug">${escapeHTML(r.title)}</div>
+                    <div class="text-xs font-semibold text-goldDark mt-0.5">🪙 ${r.cost.toLocaleString()} Gold</div>
+                  </div>
+                </div>
+                <button data-del-reward="${r.id}" aria-label="Remove reward" class="del-reward-btn text-muted/60 hover:text-ink p-1">✕</button>
+              </div>
+              <button data-redeem-id="${r.id}"
+                class="redeem-reward-btn tap-scale w-full py-2 rounded-lg text-xs font-semibold transition-colors ${
+                  canAfford
+                    ? 'bg-goldSoft hover:bg-gold/25 text-goldDark border border-gold/30'
+                    : 'bg-subtle text-muted cursor-not-allowed'
+                }">
+                ${canAfford ? `Redeem (${r.cost.toLocaleString()} Gold)` : `Need ${(r.cost - state.profile.gold).toLocaleString()} more Gold`}
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      grid.querySelectorAll('.redeem-reward-btn').forEach((b) => b.addEventListener('click', (e) => redeemReward(b.dataset.redeemId, e)));
+      grid.querySelectorAll('.del-reward-btn').forEach((b) => b.addEventListener('click', () => deleteReward(b.dataset.delReward)));
+
+      // Redemption Log
+      document.getElementById('redemption-count').textContent = `${state.redemptionLog.length} redeemed`;
+      const logEl = document.getElementById('redemption-log-list');
+      if (state.redemptionLog.length === 0) {
+        logEl.innerHTML = `<p class="text-xs text-muted text-center py-4">No rewards redeemed yet.</p>`;
+      } else {
+        logEl.innerHTML = state.redemptionLog.map((l) => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-canvas border border-line/70">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-base">${escapeHTML(l.emoji)}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-ink truncate">${escapeHTML(l.title)}</div>
+                <div class="text-[11px] text-muted">${escapeHTML(l.timestamp)}</div>
+              </div>
+            </div>
+            <span class="text-xs font-semibold text-goldDark shrink-0">-${l.cost} Gold</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    function bindItemInteractions() {
+      // Complete checkbox
+      document.querySelectorAll('.complete-item-btn').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          completeItem(btn.dataset.completeId, e);
+        });
+      });
+
+      // Expand/collapse item notes & controls
+      document.querySelectorAll('.expand-trigger').forEach((el) => {
+        el.addEventListener('click', () => {
+          const id = el.dataset.expandId;
+          ui.expandedItemId = ui.expandedItemId === id ? null : id;
+          renderActiveView();
+        });
+      });
+
+      // Auto-saving plain-text Notes (without re-rendering so cursor stays smooth)
+      document.querySelectorAll('.item-note-area').forEach((area) => {
+        area.addEventListener('input', (e) => {
+          const id = area.dataset.noteId;
+          const item = state.items.find((i) => i.id === id);
+          if (!item) return;
+          item.notes = e.target.value;
+          saveState();
+          const indicator = document.getElementById(`note-status-${id}`);
+          if (indicator) {
+            indicator.style.opacity = '1';
+            clearTimeout(area._saveTimer);
+            area._saveTimer = setTimeout(() => { indicator.style.opacity = '0'; }, 1200);
+          }
+        });
+      });
+
+      // Inline field edits (Category, Priority, Effort, Check-in Date)
+      document.querySelectorAll('.inline-edit-field').forEach((field) => {
+        field.addEventListener('change', (e) => {
+          const id = field.dataset.id;
+          const prop = field.dataset.field;
+          const item = state.items.find((i) => i.id === id);
+          if (!item) return;
+          const val = e.target.value || null;
+          item[prop] = val;
+
+          // If a future follow-up date is assigned, place into Waiting automatically
+          if (prop === 'followUpDate' && val && val > getLogicalDayKey() && !item.isHabit && item.status !== 'done') {
+            item.status = 'waiting';
+            showToast(`Scheduled check-in for ${val}`);
+          }
+          saveState();
+          renderAll();
+        });
+      });
+
+      // Quick actions: Move to Today, Keep for Today, Move to Quests, Promote, Delete
+      document.querySelectorAll('.move-today-btn').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          moveItemStatus(b.dataset.moveToday, 'today', 'Moved to Today');
+        });
+      });
+      document.querySelectorAll('.keep-today-btn').forEach((b) => {
+        b.addEventListener('click', () => moveItemStatus(b.dataset.keepToday, 'today', 'Kept for Today'));
+      });
+      document.querySelectorAll('.move-backlog-btn').forEach((b) => {
+        b.addEventListener('click', () => moveItemStatus(b.dataset.moveBacklog, 'backlog', 'Moved to Quests'));
+      });
+      document.querySelectorAll('.promote-quest-btn').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openCaptureModal({ promoteId: b.dataset.promoteId });
+        });
+      });
+      document.querySelectorAll('.delete-item-btn').forEach((b) => {
+        b.addEventListener('click', () => deleteItem(b.dataset.deleteId));
+      });
+    }
+
+    function renderActiveView() {
+      if (ui.activeTab === 'today') renderToday();
+      else if (ui.activeTab === 'inbox') renderInbox();
+      else if (ui.activeTab === 'quests') renderQuests();
+      else if (ui.activeTab === 'shop') renderShop();
+    }
+
+    function renderAll() {
+      renderHUD();
+      renderNavigation();
+      renderActiveView();
+    }
+
+    /**
+     * ============================================================================
+     * 8. MODALS & BOTTOM SHEET HANDLERS
+     * ============================================================================
+     */
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    function populateCaptureCategorySelect() {
+      const sel = document.getElementById('capture-category');
+      sel.innerHTML = CATEGORIES.map((c) => `<option value="${c.id}">${c.emoji} ${c.name}</option>`).join('');
+    }
+
+    function openCaptureModal({ fullDetails = false, defaultStatus = 'inbox', defaultHabit = false, promoteId = null } = {}) {
+      const form = document.getElementById('capture-form');
+      form.reset();
+      document.getElementById('capture-edit-id').value = promoteId || '';
+
+      const toggle = document.getElementById('capture-full-toggle');
+      const detailsPanel = document.getElementById('capture-details-panel');
+      const titleEl = document.getElementById('capture-modal-title');
+      const submitBtn = document.getElementById('capture-submit-btn');
+
+      if (promoteId) {
+        const existing = state.items.find((i) => i.id === promoteId);
+        if (!existing) return;
+        titleEl.textContent = 'Promote to Quest';
+        document.getElementById('capture-title').value = existing.title;
+        document.getElementById('capture-notes').value = existing.notes || '';
+        document.getElementById('capture-status').value = 'backlog';
+        document.getElementById('capture-is-habit').checked = false;
+        document.getElementById('capture-category').value = existing.category || CATEGORIES[0].id;
+        document.getElementById('capture-priority').value = existing.priority || 'longterm';
+        document.getElementById('capture-effort').value = existing.effort || 'quick';
+        document.getElementById('capture-followup').value = existing.followUpDate || '';
+        toggle.checked = true;
+        detailsPanel.classList.remove('hidden');
+        submitBtn.textContent = 'Save to Quests';
+      } else {
+        titleEl.textContent = fullDetails ? (defaultHabit ? 'New Daily Habit' : 'New Quest') : 'Quick Capture';
+        toggle.checked = fullDetails;
+        detailsPanel.classList.toggle('hidden', !fullDetails);
+        document.getElementById('capture-status').value = defaultStatus;
+        document.getElementById('capture-is-habit').checked = defaultHabit;
+        updateCaptureButtonText();
+      }
+
+      openModal('capture-modal');
+      setTimeout(() => document.getElementById('capture-title').focus(), 60);
+    }
+
+    function updateCaptureButtonText() {
+      const full = document.getElementById('capture-full-toggle').checked;
+      const isHabit = document.getElementById('capture-is-habit').checked;
+      const status = document.getElementById('capture-status').value;
+      const hint = document.getElementById('capture-mode-hint');
+      const btn = document.getElementById('capture-submit-btn');
+
+      if (!full) {
+        hint.textContent = 'Saves directly to Inbox';
+        btn.textContent = 'Save to Inbox';
+      } else if (isHabit) {
+        hint.textContent = 'Resets daily at 4:00 AM';
+        btn.textContent = 'Add Daily Habit';
+      } else {
+        hint.textContent = 'Full quest details enabled';
+        btn.textContent = status === 'today' ? 'Add to Today' : status === 'inbox' ? 'Save to Inbox' : 'Add to Quests';
+      }
+    }
+
+    function openSettingsModal() {
+      document.getElementById('settings-name-input').value = state.profile.name;
+      document.getElementById('settings-sound-toggle').checked = state.settings.soundEnabled;
+
+      const exportLabel = document.getElementById('last-export-label');
+      if (state.meta.lastExportAt) {
+        exportLabel.textContent = `Last export: ${new Date(state.meta.lastExportAt).toLocaleDateString()}`;
+      } else {
+        exportLabel.textContent = 'Last export: Never';
+      }
+
+      ui.resetArmed = false;
+      document.getElementById('reset-save-btn').textContent = 'Reset All Data';
+      openModal('settings-modal');
+    }
+
+    /**
+     * ============================================================================
+     * 9. EVENT LISTENERS & BOOT
+     * ============================================================================
+     */
+    function initEvents() {
+      // Tab switching (Desktop & Mobile)
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.activeTab = btn.dataset.tab;
+          ui.expandedItemId = null;
+          renderAll();
+        });
+      });
+
+      // Open Settings
+      document.querySelectorAll('[data-open-settings]').forEach((btn) => {
+        btn.addEventListener('click', openSettingsModal);
+      });
+
+      // Close Modals
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      });
+      ['capture-modal', 'reward-modal', 'settings-modal', 'levelup-modal'].forEach((id) => {
+        document.getElementById(id).addEventListener('click', (e) => {
+          if (e.target.id === id) closeModal(id);
+        });
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') ['capture-modal', 'reward-modal', 'settings-modal', 'levelup-modal'].forEach(closeModal);
+      });
+
+      // Mobile FAB -> Fast Inbox Capture Bottom Sheet
+      document.getElementById('mobile-fab-btn').addEventListener('click', () => {
+        openCaptureModal({ fullDetails: false, defaultStatus: 'inbox' });
+      });
+
+      // Desktop New Quest Button
+      document.getElementById('desk-new-item-btn').addEventListener('click', () => {
+        openCaptureModal({ fullDetails: true, defaultStatus: ui.activeTab === 'quests' ? 'backlog' : 'today' });
+      });
+
+      // Quick Add Habit Button
+      document.getElementById('quick-add-habit-btn').addEventListener('click', () => {
+        openCaptureModal({ fullDetails: true, defaultStatus: 'today', defaultHabit: true });
+      });
+
+      // Capture Modal toggles
+      document.getElementById('capture-full-toggle').addEventListener('change', (e) => {
+        document.getElementById('capture-details-panel').classList.toggle('hidden', !e.target.checked);
+        updateCaptureButtonText();
+      });
+      document.getElementById('capture-status').addEventListener('change', updateCaptureButtonText);
+      document.getElementById('capture-is-habit').addEventListener('change', updateCaptureButtonText);
+
+      // Submit Capture / Promote Form
+      document.getElementById('capture-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('capture-title').value.trim();
+        if (!title) return;
+
+        const editId = document.getElementById('capture-edit-id').value;
+        const notes = document.getElementById('capture-notes').value.trim();
+        const full = document.getElementById('capture-full-toggle').checked;
+        const isHabit = full ? document.getElementById('capture-is-habit').checked : false;
+        const followUpDate = full ? (document.getElementById('capture-followup').value || null) : null;
+        let status = full ? document.getElementById('capture-status').value : 'inbox';
+
+        if (isHabit) status = 'today';
+        else if (followUpDate && followUpDate > getLogicalDayKey()) status = 'waiting';
+
+        if (editId) {
+          const item = state.items.find((i) => i.id === editId);
+          if (item) {
+            item.title = title;
+            item.notes = notes;
+            item.status = status;
+            item.isHabit = isHabit;
+            item.category = full ? document.getElementById('capture-category').value : item.category;
+            item.priority = full ? document.getElementById('capture-priority').value : item.priority;
+            item.effort = full ? document.getElementById('capture-effort').value : item.effort;
+            item.followUpDate = followUpDate;
+          }
+          showToast('Promoted to Quests');
+        } else {
+          const newItem = createItem({
+            title,
+            notes,
+            status,
+            isHabit,
+            category: full ? document.getElementById('capture-category').value : null,
+            priority: full ? document.getElementById('capture-priority').value : null,
+            effort: full ? document.getElementById('capture-effort').value : 'quick',
+            followUpDate,
+            source: 'manual',
+          });
+          state.items.unshift(newItem);
+          showToast(status === 'inbox' ? 'Captured to Inbox' : isHabit ? 'Daily habit added' : 'Quest added');
+        }
+
+        saveState();
+        renderAll();
+        closeModal('capture-modal');
+      });
+
+      // Desktop Inline Quick-Add: Today
+      document.getElementById('today-quick-add-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('today-quick-add-input');
+        const title = input.value.trim();
+        if (!title) return;
+        state.items.unshift(createItem({ title, status: 'today', effort: 'quick', source: 'manual' }));
+        input.value = '';
+        saveState();
+        renderAll();
+        showToast('Added to Today');
+      });
+
+      // Desktop Inline Quick-Add: Inbox
+      document.getElementById('inbox-quick-add-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('inbox-quick-add-input');
+        const title = input.value.trim();
+        if (!title) return;
+        state.items.unshift(createItem({ title, status: 'inbox', source: 'manual' }));
+        input.value = '';
+        saveState();
+        renderAll();
+        showToast('Captured to Inbox');
+      });
+
+      // Yesterday Banner Collapse
+      document.getElementById('yesterday-toggle-btn').addEventListener('click', () => {
+        ui.yesterdayCollapsed = !ui.yesterdayCollapsed;
+        renderToday();
+      });
+
+      // Completed Today Collapse
+      document.getElementById('toggle-completed-today').addEventListener('click', () => {
+        ui.completedTodayOpen = !ui.completedTodayOpen;
+        renderToday();
+      });
+
+      // Quests Sub-Tabs & Filter Reset
+      document.querySelectorAll('.quest-subtab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ui.questSubTab = btn.dataset.questSubtab;
+          renderQuests();
+        });
+      });
+      document.getElementById('clear-quest-filters-btn').addEventListener('click', () => {
+        ui.filterCategory = 'all';
+        ui.filterPriority = 'all';
+        ui.filterEffort = 'all';
+        renderQuests();
+      });
+
+      // Add Reward Modal
+      document.getElementById('open-add-reward-btn').addEventListener('click', () => openModal('reward-modal'));
+      document.getElementById('reward-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('reward-title').value.trim();
+        const emoji = document.getElementById('reward-emoji').value.trim() || '🎁';
+        const cost = Math.max(10, parseInt(document.getElementById('reward-cost').value, 10) || 100);
+        if (!title) return;
+        state.rewards.push({ id: 'rew_' + Date.now(), title, emoji, cost });
+        saveState();
+        renderShop();
+        e.target.reset();
+        document.getElementById('reward-emoji').value = '🎮';
+        document.getElementById('reward-cost').value = '300';
+        closeModal('reward-modal');
+        showToast('Reward added to Shop');
+      });
+
+      // Settings: Profile & Sound
+      document.getElementById('settings-profile-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('settings-name-input').value.trim();
+        if (name) state.profile.name = name;
+        saveState();
+        renderAll();
+        showToast('Profile saved');
+      });
+      document.getElementById('settings-sound-toggle').addEventListener('change', (e) => {
+        state.settings.soundEnabled = e.target.checked;
+        saveState();
+      });
+
+      // Settings: Export JSON
+      document.getElementById('export-json-btn').addEventListener('click', () => {
+        try {
+          state.meta.lastExportAt = Date.now();
+          saveState();
+          renderHUD();
+          document.getElementById('last-export-label').textContent = `Last export: ${new Date(state.meta.lastExportAt).toLocaleDateString()}`;
+
+          const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `life-rpg-backup-${getLogicalDayKey()}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast('Save file exported');
+        } catch (err) {
+          showToast('Export failed — try Copy JSON instead.');
+        }
+      });
+
+      // Settings: Copy JSON (iframe-safe)
+      document.getElementById('copy-json-btn').addEventListener('click', () => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = JSON.stringify(state, null, 2);
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('JSON copied to clipboard');
+        } catch (err) {
+          showToast('Could not copy to clipboard.');
+        }
+      });
+
+      // Settings: Import JSON
+      document.getElementById('import-json-input').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (evt) => {
+          try {
+            const imported = JSON.parse(evt.target.result);
+            if (!imported.profile || !Array.isArray(imported.items)) throw new Error('Invalid schema');
+            state = imported;
+            checkFourAmRollover(false);
+            saveState();
+            renderAll();
+            closeModal('settings-modal');
+            showToast('Save file imported');
+          } catch (err) {
+            showToast('Invalid JSON save file.');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      // Settings: Manual 4:00 AM Rollover Test
+      document.getElementById('manual-rollover-btn').addEventListener('click', () => {
+        checkFourAmRollover(true);
+        renderAll();
+        closeModal('settings-modal');
+        showToast('4:00 AM daily reset applied');
+      });
+
+      // Settings: Two-Step Safe Reset
+      document.getElementById('reset-save-btn').addEventListener('click', () => {
+        const btn = document.getElementById('reset-save-btn');
+        if (!ui.resetArmed) {
+          ui.resetArmed = true;
+          btn.textContent = 'Click again to confirm reset';
+          showToast('Click once more to reset all data.');
+        } else {
+          state = getDefaultState();
+          saveState();
+          renderAll();
+          closeModal('settings-modal');
+          showToast('Data reset to fresh start');
+        }
+      });
+    }
+
+    // Boot App
+    window.addEventListener('DOMContentLoaded', () => {
+      checkFourAmRollover(false);
+      populateCaptureCategorySelect();
+      initEvents();
+      renderAll();
+      CloudSyncAdapter.init();
+
+      // Check every 60 seconds in case the tab stays open past 4:00 AM
+      setInterval(() => {
+        if (checkFourAmRollover(false)) {
+          renderAll();
+          showToast('Good morning — daily habits refreshed');
+        }
+      }, 60000);
+    });
+  </script>
+</body>
+</html>

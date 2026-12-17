@@ -1,0 +1,8 @@
+{
+  "name": "Life RPG",
+  "short_name": "Life RPG",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F9F9F7",
+  "theme_color": "#F9F9F7"
+}
