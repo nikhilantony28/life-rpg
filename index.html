@@ -609,6 +609,18 @@
         <button data-close-modal="settings-modal" class="w-8 h-8 rounded-lg hover:bg-subtle text-muted flex items-center justify-center">✕</button>
       </div>
 
+      <section class="bg-slateBlueSoft/60 border border-slateBlue/25 rounded-xl p-4 space-y-2 text-xs">
+        <h3 class="font-semibold uppercase tracking-wider text-slateBlueDark">Cloud sync</h3>
+        <p id="sync-status-pill" role="status">Local only · loading Google sign-in</p>
+        <p id="account" class="break-all select-text"></p>
+        <div class="flex flex-wrap gap-2">
+          <button id="auth-button" disabled class="rounded-lg bg-slateBlue text-white px-3 py-2 font-semibold">Sign in with Google</button>
+          <button id="merge-button" hidden class="rounded-lg bg-sage text-white px-3 py-2">Import this device</button>
+          <button id="retry-button" hidden class="underline">Retry sync</button>
+        </div>
+        <p id="merge-info" hidden>Merge the signed-out save into this account. Existing cloud balances take precedence. A backup stays on this device.</p>
+      </section>
+
       <!-- Profile & Preferences -->
       <form id="settings-profile-form" class="bg-canvas border border-line rounded-xl p-4 space-y-3">
         <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">Profile</h3>
@@ -632,7 +644,7 @@
           <span id="last-export-label" class="text-[11px] text-muted">Last export: Never</span>
         </div>
         <p class="text-xs text-muted leading-relaxed">
-          All data auto-saves to your browser's localStorage. Export a JSON backup weekly to keep your progress safe across devices.
+          Your signed-out save stays on this device. Export a JSON backup weekly to keep your progress safe across devices.
         </p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button id="export-json-btn" type="button" class="tap-scale py-2 px-3 rounded-lg bg-slateBlue hover:bg-slateBlueDark text-white text-xs font-semibold transition-colors">
@@ -646,17 +658,6 @@
         <button id="copy-json-btn" type="button" class="text-xs font-medium text-slateBlue hover:underline">
           Copy JSON to Clipboard
         </button>
-      </div>
-
-      <!-- Firebase Firestore Sync Placeholder -->
-      <div class="bg-slateBlueSoft/60 border border-slateBlue/25 rounded-xl p-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-slateBlueDark">Cloud Sync (Firebase Ready)</h3>
-          <span id="sync-status-pill" class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-surface text-muted border border-line">Local Only</span>
-        </div>
-        <p class="text-xs text-ink/80 leading-relaxed">
-          Tasks use the future-proof schema (<code class="bg-surface px-1 py-0.5 rounded text-[11px]">source: "manual" | "watch" | "agent"</code>) and a modular <code class="bg-surface px-1 py-0.5 rounded text-[11px]">CloudSyncAdapter</code> ready for Firebase Firestore.
-        </p>
       </div>
 
       <!-- Utility & Safe Reset -->
@@ -717,60 +718,6 @@
 
     /**
      * ============================================================================
-     * 2. FIREBASE FIRESTORE SYNC PLACEHOLDER
-     * ============================================================================
-     * To enable automatic sync across phone, laptop, smartwatch, or AI agents:
-     * 1. Add Firebase modular SDK scripts (<script type="module">) in <head>.
-     * 2. Paste your Firebase config below and flip `enabled: true`.
-     * 3. Implement `pushState` (setDoc) and `subscribe` (onSnapshot) to sync `state`.
-     */
-    const CloudSyncAdapter = {
-      enabled: false,
-      firebaseConfig: {
-        apiKey: '',
-        authDomain: '',
-        projectId: '',
-        storageBucket: '',
-        messagingSenderId: '',
-        appId: '',
-      },
-      userId: 'default_adventurer',
-
-      async init() {
-        if (!this.enabled || !this.firebaseConfig.projectId) {
-          return { connected: false, label: 'Local Only' };
-        }
-        try {
-          // TODO: const app = initializeApp(this.firebaseConfig);
-          // TODO: this.db = getFirestore(app);
-          return { connected: true, label: 'Firestore Connected' };
-        } catch (err) {
-          console.error('CloudSyncAdapter init error:', err);
-          return { connected: false, label: 'Local Fallback' };
-        }
-      },
-
-      async pushState(stateObj) {
-        if (!this.enabled) return;
-        try {
-          // TODO: await setDoc(doc(this.db, 'users', this.userId, 'app', 'lifeRpgState'), {
-          //   ...stateObj,
-          //   updatedAt: Date.now()
-          // });
-        } catch (err) {
-          console.error('CloudSyncAdapter pushState error:', err);
-        }
-      },
-
-      subscribe(onRemoteUpdate) {
-        if (!this.enabled) return () => {};
-        // TODO: return onSnapshot(docRef, (snap) => { if (snap.exists()) onRemoteUpdate(snap.data()); });
-        return () => {};
-      },
-    };
-
-    /**
-     * ============================================================================
      * 3. SUBTLE WEB AUDIO CHIME (Zero external audio files)
      * ============================================================================
      */
@@ -825,7 +772,8 @@
      * Returns YYYY-MM-DD shifted back by 4 hours so the "day" rolls over at 4:00 AM.
      */
     function getLogicalDayKey(dateObj = new Date()) {
-      const shifted = new Date(dateObj.getTime() - 4 * 60 * 60 * 1000);
+      const shifted = new Date(dateObj);
+      if (shifted.getHours() < 4) shifted.setDate(shifted.getDate() - 1);
       const y = shifted.getFullYear();
       const m = String(shifted.getMonth() + 1).padStart(2, '0');
       const d = String(shifted.getDate()).padStart(2, '0');
@@ -853,7 +801,7 @@
         source: 'manual', // "manual" | "watch" | "agent"
         createdAt: new Date().toISOString(),
         completedAt: null,
-        fromYesterday: false,
+        schemaVersion: 1,
         ...overrides,
       };
     }
@@ -865,6 +813,7 @@
       const futureKey = futureDate.toISOString().slice(0, 10);
 
       return {
+        schemaVersion: 1,
         version: 1,
         meta: {
           lastLogicalDay: todayKey,
@@ -954,7 +903,8 @@
       };
     }
 
-    let state = loadState();
+    let sync = null;
+
     let ui = {
       activeTab: 'today',
       expandedItemId: null,
@@ -974,25 +924,184 @@
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return getDefaultState();
+        if (!raw) {
+          const initial = migrateData(getDefaultState());
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+          return initial;
+        }
         const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.profile || !Array.isArray(parsed.items)) return getDefaultState();
-        return parsed;
+        if (!parsed || !Array.isArray(parsed.items)) return migrateData(getDefaultState());
+        const data = migrateData(parsed);
+        if (!parsed.schemaVersion) {
+          try {
+            backup(raw);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          } catch (err) { console.warn(err); }
+        }
+        return data;
       } catch (err) {
         console.error('Load state failed:', err);
-        return getDefaultState();
+        return migrateData(getDefaultState());
       }
     }
 
-    function saveState() {
+    function backup(raw) {
+      localStorage.setItem(STORAGE_KEY + ':backup:' + new Date().toISOString(), raw);
+    }
+
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const byId = (rows, id) => rows.find(row => row.id === id);
+    const string = (v, fallback = '') => typeof v === 'string' ? v : fallback;
+    const amount = (v, fallback = 0) => Number.isSafeInteger(v) && v >= 0 ? v : fallback;
+
+    // Stable across Firestore map ordering and repeat imports of legacy files.
+    function fingerprint(value) {
+      const keys = new Set();
+      JSON.stringify(value, (key, v) => { keys.add(key); return v; });
+      let h = 14695981039346656037n;
+      for (const ch of JSON.stringify(value, [...keys].sort())) {
+        h = BigInt.asUintN(64, (h ^ BigInt(ch.codePointAt(0))) * 1099511628211n);
+      }
+      return h.toString(36);
+    }
+
+    function migrateData(raw) {
+      const defaults = getDefaultState();
+      const p = raw.profile || {};
+      const profile = { ...defaults.profile, ...p, name: string(p.name, 'Adventurer'),
+        xpByCategory: { ...defaults.profile.xpByCategory, ...p.xpByCategory } };
+      for (const key of ['level', 'xp', 'gold', 'daysCheckedIn'])
+        profile[key] = amount(profile[key], defaults.profile[key]);
+      profile.level ||= 1;
+      for (const key in profile.xpByCategory) profile.xpByCategory[key] = amount(profile.xpByCategory[key]);
+      const yesterday = new Set(Array.isArray(raw.yesterday) ? raw.yesterday : []);
+      function rows(list, type) {
+        const result = [];
+        for (const row of Array.isArray(list) ? list : Object.values(list || {})) {
+          if (!row || typeof row !== 'object') continue;
+          const id = typeof row.id === 'string' && /^[^/"<>\s]{1,350}$/.test(row.id)
+            && !/^\.{1,2}$|^__.*__$/.test(row.id) ? row.id : type + '_' + fingerprint(row);
+          const base = { id, title: string(row.title), schemaVersion: 1 };
+          const entry = type === 'task' ? {
+            ...base, notes: string(row.notes),
+            status: ['inbox','today','backlog','waiting','done'].includes(row.status) ? row.status : 'inbox',
+            isHabit: row.isHabit === true, category: string(row.category, null),
+            priority: string(row.priority, null), effort: Object.hasOwn(EFFORT_TIERS, row.effort) ? row.effort : 'quick',
+            followUpDate: string(row.followUpDate, null),
+            source: ['manual','watch','agent'].includes(row.source) ? row.source : 'manual',
+            createdAt: string(row.createdAt, new Date(0).toISOString()), completedAt: string(row.completedAt, null)
+          } : { ...row, ...base, emoji: string(row.emoji, '🎁'), cost: amount(row.cost, 100) };
+          if (type === 'log') entry.timestamp = string(entry.timestamp);
+          const existing = byId(result, id);
+          if (existing && same(existing, entry)) continue;
+          if (existing) entry.id = 'copy_' + fingerprint(entry);
+          if (byId(result, entry.id)) continue;
+          if (row.fromYesterday) yesterday.add(entry.id);
+          result.push(entry);
+        }
+        return result;
+      }
+      const items = rows(raw.items, 'task');
+      return { ...defaults, meta: { ...defaults.meta, ...raw.meta },
+        settings: { ...defaults.settings, ...raw.settings }, profile, items,
+        yesterday: items.filter(i => yesterday.has(i.id)).map(i => i.id),
+        rewards: rows(raw.rewards ?? defaults.rewards, 'reward'), redemptionLog: rows(raw.redemptionLog, 'log').sort((a,b) => (b.redeemedAt || 0) - (a.redeemedAt || 0)) };
+    }
+
+    function markYesterday(data, id, on) {
+      data.yesterday = data.yesterday.filter(key => key !== id);
+      if (on) data.yesterday.push(id);
+    }
+
+    function roll(data, day) {
+      for (const item of data.items) {
+        if (item.isHabit) {
+          markYesterday(data, item.id, false);
+          item.completedAt = null;
+          item.status = 'today';
+        } else if (item.status === 'today' && !item.completedAt) markYesterday(data, item.id, true);
+      }
+      data.meta.lastLogicalDay = day;
+    }
+
+    function adjust(p, item, sign) {
+      const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
+      p.xp += sign * tier.xp;
+      while (p.xp < 0 && p.level > 1) p.xp += xpNeededForLevel(--p.level);
+      p.xp = Math.max(0, p.xp);
+      while (p.xp >= xpNeededForLevel(p.level)) p.xp -= xpNeededForLevel(p.level++);
+      p.gold = Math.max(0, p.gold + sign * tier.gold);
+      if (item.category && Object.hasOwn(p.xpByCategory, item.category))
+        p.xpByCategory[item.category] = Math.max(0, p.xpByCategory[item.category] + sign * tier.xp);
+    }
+
+    function award(p, item, day) {
+      adjust(p, item, 1);
+      if (p.lastCheckInDay !== day) {
+        p.daysCheckedIn++;
+        p.lastCheckInDay = day;
+      }
+    }
+
+    function undoCompletion(data, action) {
+      const item = byId(data.items, action.id);
+      if (!item || item.completedAt !== action.completedAt) return;
+      adjust(data.profile, action.original, -1);
+      item.completedAt = null;
+      item.status = action.original.status;
+      markYesterday(data, item.id, action.wasYesterday);
+      if (action.previousDay !== action.day && data.profile.lastCheckInDay === action.day &&
+          !data.items.some(i => i.completedAt && getLogicalDayKey(new Date(i.completedAt)) === action.day)) {
+        data.profile.daysCheckedIn = Math.max(0, data.profile.daysCheckedIn - 1);
+        data.profile.lastCheckInDay = action.previousDay;
+      }
+    }
+
+    function changes(before, after) {
+      return Object.fromEntries(Object.entries(after).filter(([k,v]) => !same(before[k], v)));
+    }
+
+    function rowChanges(before, after) {
+      const edits = [];
+      for (const row of after) {
+        const old = byId(before, row.id);
+        if (!old) edits.push({ id: row.id, add: row });
+        else {
+          const patch = changes(old, row);
+          if (Object.keys(patch).length) edits.push({ id: row.id, patch });
+        }
+      }
+      for (const row of before) if (!byId(after, row.id)) edits.push({ id: row.id, remove: true });
+      return edits;
+    }
+
+    function saveState(action = {}) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        CloudSyncAdapter.pushState(state);
+        if (!sync?.active) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        else {
+          if (!action.kind) {
+            action.tasks = rowChanges(saved.items, state.items);
+            action.rewards = rowChanges(saved.rewards, state.rewards);
+            action.keep = saved.yesterday.filter(id => !state.yesterday.includes(id));
+            action.restore = state.yesterday.filter(id => !saved.yesterday.includes(id));
+            action.name = state.profile.name !== saved.profile.name ? state.profile.name : null;
+            action.settings = changes(saved.settings, state.settings);
+            action.meta = changes(saved.meta, state.meta);
+          } else if (action.id) {
+            action.before = byId(saved.items, action.id);
+            action.after = byId(state.items, action.id);
+          }
+          sync.enqueue(structuredClone(action));
+        }
+        saved = structuredClone(state);
       } catch (err) {
-        console.error('Save state failed:', err);
+        console.error(err);
+        showToast('Could not save on this device. Export a backup.');
       }
     }
 
+    let state = loadState();
+    let saved = structuredClone(state);
     /**
      * Runs the gentle 4:00 AM rollover when the logical day advances.
      * - Daily habits automatically uncheck.
@@ -1000,20 +1109,10 @@
      */
     function checkFourAmRollover(force = false) {
       const currentDay = getLogicalDayKey();
-      if (!force && state.meta.lastLogicalDay === currentDay) return false;
+      if (!force && state.meta.lastLogicalDay >= currentDay) return false;
 
-      state.items.forEach((item) => {
-        if (item.isHabit) {
-          item.completedAt = null;
-          item.status = 'today';
-          item.fromYesterday = false;
-        } else if (item.status === 'today' && !item.completedAt) {
-          item.fromYesterday = true;
-        }
-      });
-
-      state.meta.lastLogicalDay = currentDay;
-      saveState();
+      roll(state, currentDay);
+      saveState({ kind: 'roll', day: currentDay, force });
       return true;
     }
 
@@ -1092,50 +1191,30 @@
       const isAlreadyDone = item.isHabit ? Boolean(item.completedAt) : item.status === 'done';
       if (isAlreadyDone) {
         // Uncheck gently without punishment
-        const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
         item.completedAt = null;
         if (!item.isHabit) item.status = 'today';
-        state.profile.xp = Math.max(0, state.profile.xp - tier.xp);
-        state.profile.gold = Math.max(0, state.profile.gold - tier.gold);
-        if (item.category && state.profile.xpByCategory[item.category] != null) {
-          state.profile.xpByCategory[item.category] = Math.max(0, state.profile.xpByCategory[item.category] - tier.xp);
-        }
-        saveState();
+        adjust(state.profile, item, -1);
+        saveState({ kind: 'uncheck', id });
         renderAll();
         showToast('Marked incomplete.');
         return;
       }
 
       // Snapshot for exact 4-second Undo
-      const prevProfile = JSON.parse(JSON.stringify(state.profile));
+      const previousDay = state.profile.lastCheckInDay;
+      const wasYesterday = state.yesterday.includes(id);
       const prevItem = JSON.parse(JSON.stringify(item));
 
       const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
       item.completedAt = new Date().toISOString();
-      item.fromYesterday = false;
+      markYesterday(state, item.id, false);
       if (!item.isHabit) item.status = 'done';
 
-      // Award XP & Gold
-      state.profile.xp += tier.xp;
-      state.profile.gold += tier.gold;
-      if (item.category) {
-        state.profile.xpByCategory[item.category] = (state.profile.xpByCategory[item.category] || 0) + tier.xp;
-      }
-
-      // Guilt-free cumulative Days Checked In
       const todayKey = getLogicalDayKey();
-      if (state.profile.lastCheckInDay !== todayKey) {
-        state.profile.daysCheckedIn += 1;
-        state.profile.lastCheckInDay = todayKey;
-      }
-
-      // Check Level Up
-      let leveledUp = false;
-      while (state.profile.xp >= xpNeededForLevel(state.profile.level)) {
-        state.profile.xp -= xpNeededForLevel(state.profile.level);
-        state.profile.level += 1;
-        leveledUp = true;
-      }
+      const completedAt = item.completedAt;
+      const oldLevel = state.profile.level;
+      award(state.profile, item, todayKey);
+      const leveledUp = state.profile.level > oldLevel;
 
       // Visual & Audio Feedback
       const rect = event?.currentTarget?.getBoundingClientRect();
@@ -1151,14 +1230,14 @@
         SubtleAudio.playComplete();
       }
 
-      saveState();
+      saveState({ kind: 'complete', id, day: todayKey });
       renderAll();
 
       showToast(`Completed! +${tier.xp} XP · +${tier.gold} Gold`, () => {
-        state.profile = prevProfile;
-        const idx = state.items.findIndex((i) => i.id === id);
-        if (idx !== -1) state.items[idx] = prevItem;
-        saveState();
+        const undo = { kind: 'undoComplete', id, previousDay, day: todayKey,
+          original: prevItem, completedAt, wasYesterday };
+        undoCompletion(state, undo);
+        saveState(undo);
         renderAll();
       });
     }
@@ -1167,7 +1246,7 @@
       const item = state.items.find((i) => i.id === id);
       if (!item) return;
       item.status = newStatus;
-      item.fromYesterday = false;
+      markYesterday(state, item.id, false);
       if (newStatus === 'today' || newStatus === 'backlog') {
         item.completedAt = null;
       }
@@ -1180,12 +1259,15 @@
       const idx = state.items.findIndex((i) => i.id === id);
       if (idx === -1) return;
       const removed = state.items[idx];
+      const wasYesterday = state.yesterday.includes(id);
+      markYesterday(state, id, false);
       state.items.splice(idx, 1);
       if (ui.expandedItemId === id) ui.expandedItemId = null;
       saveState();
       renderAll();
       showToast('Item deleted.', () => {
         state.items.splice(idx, 0, removed);
+        markYesterday(state, id, wasYesterday);
         saveState();
         renderAll();
       });
@@ -1200,9 +1282,11 @@
         return;
       }
 
-      const prevGold = state.profile.gold;
+
       const logEntry = {
-        id: 'log_' + Date.now(),
+        id: 'log_' + crypto.randomUUID(),
+        redeemedAt: Date.now(),
+        schemaVersion: 1,
         title: reward.title,
         emoji: reward.emoji || '🎁',
         cost: reward.cost,
@@ -1211,7 +1295,7 @@
 
       state.profile.gold -= reward.cost;
       state.redemptionLog.unshift(logEntry);
-      if (state.redemptionLog.length > 60) state.redemptionLog.pop();
+
 
       const rect = event?.currentTarget?.getBoundingClientRect();
       const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
@@ -1219,13 +1303,14 @@
       spawnCelebration(x, y, ['#D4A017', '#4D8B55']);
       SubtleAudio.playComplete();
 
-      saveState();
+      saveState({ kind: "redeem", logEntry });
       renderAll();
 
       showToast(`Redeemed "${reward.title}" (-${reward.cost} Gold)`, () => {
-        state.profile.gold = prevGold;
+        if (!state.redemptionLog.some(l => l.id === logEntry.id)) return;
+        state.profile.gold += logEntry.cost;
         state.redemptionLog = state.redemptionLog.filter((l) => l.id !== logEntry.id);
-        saveState();
+        saveState({ kind: "refund", logEntry });
         renderAll();
       });
     }
@@ -1294,7 +1379,7 @@
 
       // Tab Badges
       const todayKey = getLogicalDayKey();
-      const todayCount = state.items.filter((i) => !i.isHabit && !i.fromYesterday && (i.status === 'today' || isCheckInDue(i, todayKey))).length;
+      const todayCount = state.items.filter((i) => !i.isHabit && !state.yesterday.includes(i.id) && (i.status === 'today' || isCheckInDue(i, todayKey))).length;
       const inboxCount = state.items.filter((i) => i.status === 'inbox' && !i.isHabit).length;
       const backlogCount = state.items.filter((i) => i.status === 'backlog' && !i.isHabit && !isCheckInDue(i, todayKey)).length;
 
@@ -1388,7 +1473,7 @@
             </div>
             <div>
               <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Check-in Date</label>
-              <input type="date" data-field="followUpDate" data-id="${item.id}" value="${item.followUpDate || ''}"
+              <input type="date" data-field="followUpDate" data-id="${item.id}" value="${escapeHTML(item.followUpDate || '')}"
                 class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none" />
             </div>
           </div>
@@ -1429,7 +1514,7 @@
         metaBadges.push(`<span class="text-[11px] text-muted">${tier.label} · +${tier.xp} XP</span>`);
       }
       if (item.followUpDate && context === 'quests') {
-        metaBadges.push(`<span class="text-[11px] text-slateBlue font-medium">📅 ${item.followUpDate}</span>`);
+        metaBadges.push(`<span class="text-[11px] text-slateBlue font-medium">📅 ${escapeHTML(item.followUpDate)}</span>`);
       }
       if (item.notes && !isExpanded) {
         metaBadges.push(`<span class="text-[11px] text-muted" title="Has notes">📝</span>`);
@@ -1494,7 +1579,7 @@
       const todayKey = getLogicalDayKey();
 
       // 1. "From Yesterday" Banner
-      const yesterdayItems = state.items.filter((i) => !i.isHabit && i.fromYesterday && i.status === 'today' && !i.completedAt);
+      const yesterdayItems = state.items.filter((i) => !i.isHabit && state.yesterday.includes(i.id) && i.status === 'today' && !i.completedAt);
       const yBanner = document.getElementById('yesterday-banner');
       const yList = document.getElementById('yesterday-list');
 
@@ -1523,7 +1608,7 @@
 
       // 2. Today's Active Quests + Surfaced Check-ins
       const activeToday = state.items.filter((i) =>
-        !i.isHabit && !i.fromYesterday && i.status !== 'done' && (i.status === 'today' || isCheckInDue(i, todayKey))
+        !i.isHabit && !state.yesterday.includes(i.id) && i.status !== 'done' && (i.status === 'today' || isCheckInDue(i, todayKey))
       );
       document.getElementById('today-quests-counter').textContent = `${activeToday.length} remaining`;
 
@@ -2114,7 +2199,7 @@
         const emoji = document.getElementById('reward-emoji').value.trim() || '🎁';
         const cost = Math.max(10, parseInt(document.getElementById('reward-cost').value, 10) || 100);
         if (!title) return;
-        state.rewards.push({ id: 'rew_' + Date.now(), title, emoji, cost });
+        state.rewards.push({ id: 'rew_' + crypto.randomUUID(), title, emoji, cost, schemaVersion: 1 });
         saveState();
         renderShop();
         e.target.reset();
@@ -2182,12 +2267,16 @@
       document.getElementById('import-json-input').addEventListener('change', (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        const session = sync;
         const reader = new FileReader();
         reader.onload = (evt) => {
           try {
             const imported = JSON.parse(evt.target.result);
             if (!imported.profile || !Array.isArray(imported.items)) throw new Error('Invalid schema');
-            state = imported;
+            if (session !== sync) return;
+            if (sync?.active) return sync.importSave(imported);
+            backup(JSON.stringify(state));
+            state = migrateData(imported);
             checkFourAmRollover(false);
             saveState();
             renderAll();
@@ -2217,8 +2306,8 @@
           btn.textContent = 'Click again to confirm reset';
           showToast('Click once more to reset all data.');
         } else {
-          state = getDefaultState();
-          saveState();
+          state = migrateData(getDefaultState());
+          saveState({ kind: 'reset', value: state });
           renderAll();
           closeModal('settings-modal');
           showToast('Data reset to fresh start');
@@ -2232,7 +2321,7 @@
       populateCaptureCategorySelect();
       initEvents();
       renderAll();
-      CloudSyncAdapter.init();
+
 
       // Check every 60 seconds in case the tab stays open past 4:00 AM
       setInterval(() => {
@@ -2242,6 +2331,346 @@
         }
       }, 60000);
     });
+  </script>
+  <script type="module">
+    const el = id => document.getElementById(id);
+    const status = message => { el('sync-status-pill').textContent = message; };
+    const firebaseConfig = {
+      apiKey: "AIzaSyBVhnJyrfTHXYO4TxWk5ZfGtEzwSGF_AY4",
+      authDomain: "life-rpg-81adc.firebaseapp.com",
+      projectId: "life-rpg-81adc",
+      storageBucket: "life-rpg-81adc.firebasestorage.app",
+      messagingSenderId: "623345527394",
+      appId: "1:623345527394:web:2b117e777cf7dbc38cff3b"
+    };
+
+    function mergeSave(data, incoming) {
+      for (const key of ['items','rewards','redemptionLog']) {
+        for (const row of incoming[key]) {
+          const current = byId(data[key], row.id);
+          if (current && fingerprint(current) === fingerprint(row)) continue;
+          const id = current ? 'copy_' + fingerprint(row) : row.id;
+          if (byId(data[key], id)) continue;
+          data[key].push({ ...row, id });
+          if (key === 'items' && incoming.yesterday.includes(row.id)) markYesterday(data, id, true);
+        }
+      }
+    }
+
+    // Replay intent against the latest confirmed version, never a stale profile.
+    function applyAction(base, a, empty) {
+      if (a.kind === 'reset' || (empty && a.kind === 'import')) return structuredClone(a.value);
+      const data = structuredClone(base);
+      const item = byId(data.items, a.id);
+      const p = data.profile;
+      switch (a.kind) {
+        case 'import':
+          mergeSave(data, a.value);
+          break;
+        case 'roll':
+          if (a.force || data.meta.lastLogicalDay < a.day) roll(data, a.day);
+          break;
+        case 'complete':
+          if (!item || item.completedAt || item.status === 'done' || data.meta.lastLogicalDay > a.day) return null;
+          item.completedAt = a.after.completedAt;
+          item.status = a.after.status;
+          markYesterday(data, a.id, false);
+          award(p, item, a.day);
+          break;
+        case 'uncheck':
+          if (!item || item.completedAt !== a.before.completedAt) return null;
+          adjust(p, item, -1);
+          item.completedAt = null;
+          item.status = a.after.status;
+          break;
+        case 'undoComplete':
+          undoCompletion(data, a);
+          break;
+        case 'redeem':
+          if (byId(data.redemptionLog, a.logEntry.id) || p.gold < a.logEntry.cost) return null;
+          p.gold -= a.logEntry.cost;
+          data.redemptionLog.unshift(a.logEntry);
+          break;
+        case 'refund': {
+          const log = byId(data.redemptionLog, a.logEntry.id);
+          if (!log) return null;
+          p.gold += log.cost;
+          data.redemptionLog = data.redemptionLog.filter(l => l.id !== log.id);
+          break;
+        }
+        default:
+          for (const [key, edits] of [['items', a.tasks], ['rewards', a.rewards]]) {
+            for (const edit of edits) {
+              const row = byId(data[key], edit.id);
+              if (edit.remove) data[key] = data[key].filter(r => r.id !== edit.id);
+              else if (edit.add && !row) data[key].push(edit.add);
+              else if (row && edit.patch) Object.assign(row, edit.patch);
+            }
+          }
+          for (const id of a.keep) markYesterday(data, id, false);
+          for (const id of a.restore) markYesterday(data, id, true);
+          if (a.name !== null) p.name = a.name;
+          Object.assign(data.settings, a.settings);
+          Object.assign(data.meta, a.meta);
+      }
+      return data;
+    }
+
+    function display(data) {
+      if (same(data, state)) return;
+      const area = document.activeElement;
+      const note = area?.dataset.noteId;
+      state = structuredClone(data);
+      saved = structuredClone(state);
+      renderAll();
+      if (note) {
+        const next = [...document.querySelectorAll('.item-note-area')].find(n => n.dataset.noteId === note);
+        next?.focus({ preventScroll: true });
+        next?.setSelectionRange(area.selectionStart, area.selectionEnd);
+      }
+    }
+
+    function changeAccount(user) {
+      sync?.stop();
+      sync = null;
+      currentUndoAction = null;
+      clearTimeout(currentUndoTimer);
+      el('toast-container').replaceChildren();
+      ui.expandedItemId = null;
+      el('capture-form').reset();
+      el('today-quick-add-input').value = '';
+      el('inbox-quick-add-input').value = '';
+      ui.resetArmed = false;
+      el('reset-save-btn').textContent = 'Reset All Data';
+      el('reward-form').reset();
+      closeModal('levelup-modal');
+      closeModal('capture-modal');
+      closeModal('reward-modal');
+      display(loadState());
+      checkFourAmRollover();
+      el('account').textContent = user ? 'Firebase UID: ' + user.uid : '';
+      el('auth-button').textContent = user ? 'Sign out' : 'Sign in with Google';
+      el('merge-button').hidden = el('merge-info').hidden = el('retry-button').hidden = true;
+      el('merge-button').onclick = el('retry-button').onclick = null;
+      status(user ? 'Checking server…' : 'Signed out · local only');
+      if (user) sync = connect(user.uid);
+      refreshSettings();
+    }
+
+    function refreshSettings() {
+      el('settings-name-input').value = state.profile.name;
+      el('settings-sound-toggle').checked = state.settings.soundEnabled;
+    }
+
+    let api, db, auth;
+    function connect(uid) {
+      const { doc, collection, onSnapshot, onSnapshotsInSync, runTransaction } = api;
+      const root = doc(db, 'users', uid);
+      const tasks = collection(root, 'tasks');
+      const key = STORAGE_KEY + ':account:' + uid;
+      const cached = JSON.parse(localStorage.getItem(key) || 'null');
+      const queue = cached?.queue || [];
+      let head, list, awaiting, busy = false, failed = false, stopped = false;
+      let releases = [];
+      const session = {
+        active: !!cached?.active,
+        stop() {
+          stopped = true;
+          detach();
+          window.removeEventListener('online', listen);
+          window.removeEventListener('offline', update);
+        },
+        enqueue(action) {
+          const last = queue.at(-1);
+          const note = a => a?.tasks?.length === 1 && a.tasks[0].patch?.notes !== undefined;
+          if (note(action) && note(last) && last !== queue[0] && last.tasks[0].id === action.tasks[0].id)
+            queue.pop();
+          queue.push(action);
+          persist();
+          update();
+        },
+        importSave(raw) {
+          try {
+            if (queue.length || !ready()) return showToast('Wait for sync before importing.');
+            backup(JSON.stringify(raw));
+            const value = migrateData(raw);
+            if (value.meta.lastLogicalDay < getLogicalDayKey()) roll(value, getLogicalDayKey());
+            session.enqueue({ kind: 'import', value, receipt: fingerprint(raw) });
+          } catch (error) {
+            showToast('Import paused. Could not back up this save.');
+          }
+        }
+      };
+      if (session.active) display(migrateData(cached.data));
+      function persist() {
+        localStorage.setItem(key, JSON.stringify({ active: session.active, data: session.active ? state : null, queue }));
+      }
+      function detach() {
+        releases.forEach(stop => stop());
+        releases = [];
+        head = list = null;
+      }
+      function fail(err) {
+        if (stopped) return;
+        failed = true;
+        detach();
+        el('retry-button').hidden = false;
+        el('merge-button').hidden = el('merge-info').hidden = true;
+        status((err.code === 'permission-denied' ? 'Access denied' : 'Sync paused') +
+          (queue.length ? ' · pending changes' : ' · local only'));
+        console.warn(err);
+      }
+      function ready() {
+        return navigator.onLine && [head,list].every(s => s && !s.metadata.fromCache && !s.metadata.hasPendingWrites);
+      }
+      function listen() {
+        if (stopped) return;
+        detach();
+        failed = false;
+        el('retry-button').hidden = true;
+        status(navigator.onLine ? 'Checking server…' : 'Offline · local only');
+        releases = [
+          onSnapshot(root, { includeMetadataChanges: true }, snap => { head = snap; }, fail),
+          onSnapshot(tasks, { includeMetadataChanges: true }, snap => { list = snap; }, fail),
+          onSnapshotsInSync(db, update)
+        ];
+      }
+      el('retry-button').onclick = listen;
+      el('merge-button').onclick = () => session.importSave(session.active ? loadState() : state);
+      window.addEventListener('online', listen);
+      window.addEventListener('offline', update);
+      listen();
+
+      function update() {
+        if (stopped || failed) return;
+        el('merge-button').hidden = el('merge-info').hidden = !ready() || !!queue.length;
+        if (!ready() || busy) {
+          status((navigator.onLine ? 'Waiting for server' : 'Offline') + (queue.length ? ' · pending changes' : ''));
+          return;
+        }
+        // Transaction acknowledgement can precede the matching listener event.
+        // Never replay an immediate Undo against the pre-commit snapshot.
+        if (awaiting && head.data()?.revision === awaiting.previous) {
+          status('Waiting for server…');
+          return;
+        }
+        awaiting = null;
+        const empty = !head.exists() && list.empty;
+        const items = list.docs.map(d => ({ ...d.data(), id: d.id }))
+          .sort((a,b) => string(b.createdAt).localeCompare(string(a.createdAt)));
+        const base = migrateData({ ...head.data(), items });
+        // Preserve a stable default until the first metadata write.
+        if (!head.data()?.meta?.lastExportAt) base.meta.lastExportAt = null;
+        if (queue.length) {
+          busy = true;
+          status(queue[0].kind === 'import' ? 'Import pending…' : 'Saving…');
+          commit(base, empty, head.data()?.revision, queue[0]).then(result => {
+            busy = false;
+            if (stopped) return;
+            if (result === 'stale') return setTimeout(update, 150);
+            if (result?.written) awaiting = result;
+            const action = queue.shift();
+            if (result === 'rejected') showToast('Action skipped because cloud data changed.');
+            if (action.kind === 'import') showToast('Import confirmed');
+            persist();
+            update();
+          }).catch(err => { busy = false; fail(err); });
+          return;
+        }
+        if (empty && !session.active) {
+          status('Cloud empty · import to start sync');
+          return;
+        }
+        const first = !session.active;
+        session.active = true;
+        display(base);
+        if (first) refreshSettings();
+        persist();
+        status('Synced');
+        if (checkFourAmRollover()) renderAll();
+      }
+
+      // Every app writer advances the same revision. A concurrent commit forces
+      // replay from fresh listeners, including tasks added during rollover.
+      async function commit(base, empty, revision, action) {
+        const next = applyAction(base, action, empty);
+        if (!next) return 'rejected';
+        const edits = rowChanges(base.items, next.items);
+        const { items, ...fields } = next;
+        const patch = empty || !head.exists() ? fields : changes(base, fields);
+        for (const k of ['profile','settings','meta']) {
+          if (head.exists() && patch[k]) patch[k] = changes(base[k], fields[k]);
+        }
+        // Keyed maps allow a single reward or redemption to change independently.
+        for (const key of ['rewards', 'redemptionLog']) {
+          if (!patch[key]) continue;
+          const old = head.data()?.[key];
+          if (!old || Array.isArray(old)) {
+            patch[key] = Object.fromEntries(next[key].map(row => [row.id, row]));
+          } else {
+            patch[key] = Object.fromEntries(rowChanges(base[key], next[key]).map(edit =>
+              [edit.id, edit.remove ? api.deleteField() : edit.add || edit.patch]));
+          }
+        }
+        const receipt = action.receipt && doc(root, 'imports', action.receipt);
+        if (!receipt && !edits.length && !Object.keys(patch).length) return;
+        return runTransaction(db, async tx => {
+          const current = await tx.get(root);
+          if (current.data()?.revision !== revision) return 'stale';
+          if (receipt && (await tx.get(receipt)).exists()) return;
+          if (stopped || auth.currentUser?.uid !== uid) throw new Error('Account changed');
+          for (const edit of edits) {
+            const ref = doc(tasks, edit.id);
+            if (edit.remove) tx.delete(ref);
+            else if (edit.add) tx.set(ref, edit.add);
+            else tx.update(ref, { ...edit.patch, schemaVersion: 1 });
+          }
+          tx.set(root, { ...patch, schemaVersion: 1, revision: crypto.randomUUID() }, { merge: true });
+          if (receipt) tx.set(receipt, { schemaVersion: 1 });
+          return { written: true, previous: revision };
+        });
+      }
+      return session;
+    }
+
+    async function start() {
+      try {
+        const { initializeApp } = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+        const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } =
+          await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+        auth = getAuth(initializeApp(firebaseConfig));
+        const button = el('auth-button');
+        button.disabled = false;
+        button.onclick = async () => {
+          try {
+            if (auth.currentUser) await signOut(auth);
+            else await signInWithPopup(auth, new GoogleAuthProvider());
+          } catch (err) { status(err.code || 'Sign-in failed'); }
+        };
+        onAuthStateChanged(auth, async user => {
+          if (sync) changeAccount(null);
+          if (!user) {
+            el('auth-button').textContent = 'Sign in with Google';
+            el('account').textContent = '';
+            status('Signed out · local only');
+            return;
+          }
+          el('auth-button').textContent = 'Sign out';
+          el('account').textContent = 'Firebase UID: ' + user.uid;
+          status('Checking server…');
+          try {
+            api = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
+            db = api.getFirestore();
+            if (auth.currentUser?.uid === user.uid) changeAccount(user);
+          } catch (err) { status('Sync unavailable · local only'); }
+        });
+      } catch (err) {
+        status('Google unavailable · local only');
+        el('retry-button').hidden = false;
+        el('retry-button').onclick = start;
+      }
+    }
+    start();
   </script>
 </body>
 </html>
