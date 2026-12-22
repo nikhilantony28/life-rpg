@@ -632,6 +632,7 @@
       <section class="bg-slateBlueSoft/60 border border-slateBlue/25 rounded-xl p-4 space-y-2 text-xs">
         <h3 class="font-semibold uppercase tracking-wider text-slateBlueDark">Cloud sync</h3>
         <p id="sync-status-pill" role="status">Local only · loading Google sign-in</p>
+        <p id="app-check-status" class="text-muted" role="status" hidden></p>
         <p id="account" class="break-all select-text"></p>
         <div class="flex flex-wrap gap-2">
           <button id="auth-button" disabled class="rounded-lg bg-slateBlue text-white px-3 py-2 font-semibold">Sign in with Google</button>
@@ -2828,20 +2829,43 @@
       return session;
     }
 
-    // Optional public reCAPTCHA Enterprise site key, never a Gemini API key.
-    // Enable only after configuring Firebase AI Logic and App Check for this site.
-    const reviewSiteKey = '';
-    let reviewAppCheck;
+    // Public Fraud Defense site key restricted to the GitHub Pages domain.
+    const appCheckSiteKey = '6LcT7k0uAAAAAHR9y05CurLyytYZzKmnDDB8DS6L';
+    const cloudReviewEnabled = false;
+    let appCheck;
+
+    async function startAppCheck(app) {
+      if (location.origin !== 'https://nikhilantony28.github.io' || appCheck) return;
+      const label = el('app-check-status');
+      label.hidden = false;
+      label.textContent = 'App Check · requesting token…';
+      const unavailable = () => { label.textContent = 'App Check · unavailable'; };
+      let timeout;
+      try {
+        // Bound the CDN wait during rollout. Token acquisition runs in the background.
+        const { initializeAppCheck, ReCaptchaEnterpriseProvider, onTokenChanged } =
+          await Promise.race([
+            import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js'),
+            new Promise((_, reject) => { timeout = setTimeout(reject, 6000); })
+          ]);
+        appCheck = initializeAppCheck(app, {
+          provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+          isTokenAutoRefreshEnabled: true
+        });
+        onTokenChanged(appCheck, () => { label.textContent = 'App Check · token received'; }, unavailable);
+      } catch {
+        unavailable();
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     async function cloudReview(prompt,signal) {
-      if (!reviewSiteKey || !auth?.currentUser || !sync?.active || !navigator.onLine)
+      if (!cloudReviewEnabled || !appCheck || !auth?.currentUser || !sync?.active || !navigator.onLine)
         throw Error('Sign in and connect to Firestore before using cloud review.');
       const user = auth.currentUser;
-      const { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } =
-        await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js');
-      reviewAppCheck ??= initializeAppCheck(auth.app, {
-        provider: new ReCaptchaEnterpriseProvider(reviewSiteKey)
-      });
-      await getToken(reviewAppCheck);
+      const { getToken } = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app-check.js');
+      await getToken(appCheck);
       const { getAI, GoogleAIBackend, getGenerativeModel } =
         await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-ai.js');
       if (signal.aborted || auth.currentUser !== user || !reviewDialog.open || !reviewBatch) throw Error('Review closed.');
@@ -3020,7 +3044,7 @@
       chooseReview();
       if (!review('options').childElementCount) return;
       const engine = review('engine');
-      engine.querySelector('[value=cloud]').hidden = !reviewSiteKey;
+      engine.querySelector('[value=cloud]').hidden = !cloudReviewEnabled || !appCheck;
       const device = engine.querySelector('[value=device]');
       device.disabled = true;
       engine.value = 'paste';
@@ -3093,7 +3117,9 @@
         const { initializeApp } = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
         const { getAuth, GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup, signOut, onAuthStateChanged } =
           await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
-        auth = getAuth(initializeApp(firebaseConfig));
+        const app = initializeApp(firebaseConfig);
+        await startAppCheck(app);
+        auth = getAuth(app);
         requestTasksAccess = async user => {
           const provider = new GoogleAuthProvider();
           provider.addScope('https://www.googleapis.com/auth/tasks.readonly');
@@ -3122,7 +3148,7 @@
           status('Checking server…');
           try {
             api = await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js');
-            db = api.getFirestore();
+            db = api.getFirestore(app);
             if (auth.currentUser?.uid === user.uid) changeAccount(user);
           } catch (err) { status('Sync unavailable · local only'); }
         });
