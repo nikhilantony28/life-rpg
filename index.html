@@ -642,6 +642,21 @@
         <p id="merge-info" hidden>Merge the signed-out save into this account. Existing cloud balances take precedence. A backup stays on this device.</p>
       </section>
 
+      <details id="idea-panel" class="bg-canvas border border-line rounded-xl p-4 text-sm space-y-3">
+        <summary class="cursor-pointer font-semibold">Ideas &amp; bugs · <span id="idea-count"></span></summary>
+        <form id="idea-form" class="space-y-2">
+          <textarea id="idea-text" aria-label="Life RPG improvement" required maxlength="1000" rows="2"
+            class="w-full p-2 rounded-lg border border-line" placeholder="What could Life RPG do better?"></textarea>
+          <div class="flex flex-wrap gap-2 items-center">
+            <select id="idea-kind" aria-label="Entry type" class="p-2 rounded-lg border border-line"><option>Idea</option><option>Bug</option></select>
+            <button class="bg-sage text-white rounded-lg px-3 py-2">Add</button>
+            <button type="button" id="idea-copy" class="underline text-slateBlue p-2">Copy open entries</button>
+          </div>
+        </form>
+        <textarea id="idea-output" hidden readonly aria-label="Copy these entries" class="w-full p-2"></textarea>
+        <div id="idea-list" class="space-y-2"></div>
+      </details>
+
       <!-- Profile & Preferences -->
       <form id="settings-profile-form" class="bg-canvas border border-line rounded-xl p-4 space-y-3">
         <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">Profile</h3>
@@ -953,6 +968,7 @@
           { id: 'rew_3', title: 'Cozy movie & takeaway night', emoji: '🍿', cost: 500 },
         ],
         redemptionLog: [],
+        ideas: [],
       };
     }
 
@@ -1055,7 +1071,15 @@
         return result;
       }
       const items = rows(raw.items, 'task');
-      return { ...defaults, meta: { ...defaults.meta, ...raw.meta },
+      const ideas = [];
+      for (const row of Object.values(raw.ideas || {})) {
+        if (typeof row?.text !== 'string' || !row.text.trim()) continue;
+        const id = typeof row.id === 'string' && /^idea_[\w-]+$/.test(row.id) ? row.id : 'idea_' + fingerprint(row);
+        if (!byId(ideas, id)) ideas.push({ id, text: row.text.trim().slice(0,1000),
+          kind: row.kind === 'Bug' ? 'Bug' : 'Idea', resolved: row.resolved === true,
+          createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0, schemaVersion: 1 });
+      }
+      return { ...defaults, ideas, meta: { ...defaults.meta, ...raw.meta },
         settings: { ...defaults.settings, ...raw.settings }, profile, items,
         yesterday: items.filter(i => yesterday.has(i.id)).map(i => i.id),
         rewards: rows(raw.rewards ?? defaults.rewards, 'reward'), redemptionLog: rows(raw.redemptionLog, 'log').sort((a,b) => (b.redeemedAt || 0) - (a.redeemedAt || 0)) };
@@ -1147,9 +1171,11 @@
           sync.enqueue(structuredClone(action));
         }
         saved = structuredClone(state);
+        return true;
       } catch (err) {
         console.error(err);
         showToast('Could not save on this device. Export a backup.');
+        return false;
       }
     }
 
@@ -1987,6 +2013,7 @@
     }
 
     function renderAll() {
+      renderIdeas();
       renderHUD();
       renderNavigation();
       renderActiveView();
@@ -2071,7 +2098,50 @@
       }
     }
 
+    function applyIdea(data, action) {
+      const row = byId(data.ideas, action.ideaId);
+      if (action.entry) {
+        if (!row) data.ideas.push({ ...action.entry });
+      } else if (row) row.resolved = action.resolved;
+    }
+
+    function changeIdea(action) {
+      const before = structuredClone(state.ideas);
+      applyIdea(state, action);
+      if (!saveState(action)) { state.ideas = before; return false; }
+      renderIdeas();
+      return true;
+    }
+
+    function renderIdeas() {
+      const list = document.getElementById('idea-list');
+      const count = state.ideas.filter(row => !row.resolved).length;
+      document.getElementById('idea-count').textContent = count + ' open';
+      document.getElementById('idea-copy').hidden = !count;
+      const output = document.getElementById('idea-output');
+      output.hidden = true;
+      output.value = '';
+      list.replaceChildren();
+      for (const row of [...state.ideas].sort((a,b) => a.resolved - b.resolved || b.createdAt - a.createdAt)) {
+        const box = document.createElement('div');
+        box.className = 'border-t border-line pt-2';
+        const label = document.createElement('span');
+        label.className = 'text-xs text-muted';
+        label.textContent = row.kind + (row.createdAt ? ' · ' + new Date(row.createdAt).toLocaleDateString() : '') + (row.resolved ? ' · Resolved' : '');
+        const text = document.createElement('p');
+        text.className = 'whitespace-pre-wrap break-words';
+        text.textContent = row.text;
+        const button = document.createElement('button');
+        button.className = 'underline text-slateBlue py-2';
+        button.textContent = row.resolved ? 'Reopen' : 'Resolve';
+        button.onclick = () => changeIdea({ kind:'idea', ideaId:row.id, resolved:!row.resolved });
+        box.append(label, text, button);
+        list.append(box);
+      }
+    }
+
     function openSettingsModal() {
+      renderIdeas();
       document.getElementById('settings-name-input').value = state.profile.name;
       document.getElementById('settings-sound-toggle').checked = state.settings.soundEnabled;
 
@@ -2093,6 +2163,26 @@
      * ============================================================================
      */
     function initEvents() {
+      document.getElementById('idea-form').onsubmit = event => {
+        event.preventDefault();
+        const text = document.getElementById('idea-text').value.trim();
+        if (!text) return;
+        const entry = { id:'idea_' + crypto.randomUUID(), text, kind:document.getElementById('idea-kind').value,
+          createdAt:Date.now(), resolved:false, schemaVersion:1 };
+        if (changeIdea({kind:'idea', ideaId:entry.id, entry})) event.target.reset();
+      };
+      document.getElementById('idea-copy').onclick = async () => {
+        const text = state.ideas.filter(row => !row.resolved).map(row => '- ' + row.kind + ': ' + row.text).join('\n');
+        const output = document.getElementById('idea-output');
+        output.value = text;
+        try {
+          await navigator.clipboard.writeText(text);
+          document.getElementById('idea-copy').textContent = 'Copied';
+          setTimeout(() => document.getElementById('idea-copy').textContent = 'Copy open entries', 1800);
+        } catch {
+          if (output.value === text) { output.hidden = false; output.select(); }
+        }
+      };
       // Tab switching (Desktop & Mobile)
       document.querySelectorAll('[data-tab]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2399,9 +2489,10 @@
     };
 
     function mergeSave(data, incoming) {
-      for (const key of ['items','rewards','redemptionLog']) {
-        for (const row of incoming[key]) {
+      for (const key of ['items','rewards','redemptionLog','ideas']) {
+        for (const row of incoming[key] || []) {
           const current = byId(data[key], row.id);
+          if (current && key === 'ideas') continue;
           if (current && fingerprint(current) === fingerprint(row)) continue;
           const id = current ? 'copy_' + fingerprint(row) : row.id;
           if (byId(data[key], id)) continue;
@@ -2413,11 +2504,12 @@
 
     // Replay intent against the latest confirmed version, never a stale profile.
     function applyAction(base, a, empty) {
-      if (a.kind === 'reset' || (empty && a.kind === 'import')) return structuredClone(a.value);
+      if (a.kind === 'reset' || (empty && a.kind === 'import')) return migrateData(structuredClone(a.value));
       const data = structuredClone(base);
       const item = byId(data.items, a.id);
       const p = data.profile;
       switch (a.kind) {
+        case 'idea': applyIdea(data, a); break;
         case 'googleCapture': {
           // The first device to commit wins, even if the imported item is later deleted.
           if (data.meta.googleTasks?.[a.key]) return data;
@@ -2496,6 +2588,8 @@
     }
 
     function changeAccount(user) {
+      el('idea-form').reset();
+      el('idea-panel').open = false;
       clearGoogleCaptures();
       el('review-dialog').close();
       sync?.stop();
@@ -2674,7 +2768,7 @@
           queue.push(action);
           try { persist(); }
           catch (err) {
-            if (action.kind === 'googleCapture') queue.pop();
+            if (action.kind === 'googleCapture' || action.kind === 'idea') queue.pop();
             throw err;
           }
           update();
@@ -2797,8 +2891,8 @@
         if (action.kind === 'googleCapture' && patch.meta?.googleTasks) {
           patch.meta.googleTasks = { [action.key]: next.meta.googleTasks[action.key] };
         }
-        // Keyed maps allow a single reward or redemption to change independently.
-        for (const key of ['rewards', 'redemptionLog']) {
+        // Patch individual records without replacing unrelated entries.
+        for (const key of ['rewards', 'redemptionLog', 'ideas']) {
           if (!patch[key]) continue;
           const old = head.data()?.[key];
           if (!old || Array.isArray(old)) {
