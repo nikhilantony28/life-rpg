@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questlines · Life RPG</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#252c30;--green:#386e4b;--line:#dddeda;--muted:#646d70;--blue:#316585}
+body{margin:0;background:#f8f8f4;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:800px;margin:auto;padding:18px 20px 80px}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button{border:none;background:none;font-weight:650;padding:9px 12px;border-radius:11px}
+button:hover{filter:brightness(.94);background-color:#00000008}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #c68c24;outline-offset:2px}
+button:disabled{cursor:default}
+header,.bar,.reward,.row,nav,.actions{display:flex;align-items:center;gap:10px}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}
+header strong{letter-spacing:-.5px;font-size:18px;white-space:nowrap}
+header select{margin-left:auto;max-width:46%;border:none;background:transparent;font-weight:650}
+small,footer{font-size:12px;color:var(--muted)}
+.tag{font-size:11px;border:1px solid var(--line);padding:3px 7px;border-radius:6px;color:var(--muted)}
+.hero{display:flex;align-items:center;gap:20px;padding:22px 6px}
+.hero svg{width:95px;flex:none;filter:drop-shadow(0 6px 3px #26304320)}
+.hero>div{flex:1;min-width:0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,5vw,38px);letter-spacing:-1.3px;line-height:1.15;overflow-wrap:anywhere}
+.bar{justify-content:space-between;margin:7px 0;font-size:13px;color:var(--muted)}
+.track{height:10px;border-radius:10px;background:#e3e5df;overflow:hidden}
+#fill{background:linear-gradient(90deg,#528659,#83af65);height:100%;transition:width .35s}
+nav{background:#eaece6;padding:4px;border-radius:14px;gap:3px}
+nav button{flex:1;font-size:14px;color:var(--muted)}
+nav [aria-pressed=true]{background:white;color:var(--green);box-shadow:0 1px 4px #2135251b}
+#board{position:relative;padding:20px 0;display:grid;gap:12px}
+#board.tree{gap:28px}
+#lines{position:absolute;inset:0;pointer-events:none}
+.row{justify-content:center;gap:18px}
+.tree .node{max-width:470px}
+.row.pair .node{max-width:350px}
+.node{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:5px;padding:9px 12px;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 6px #2925190a,0 1px 1px #29251909}
+.done{border-left:5px solid #639460}
+.ready{background:linear-gradient(115deg,#f6fcff,#e5f1fd);border-color:#abcde2}
+.locked{background:#efefed;color:#63676b;box-shadow:none}
+.details{display:flex;text-align:left;align-items:center;padding:3px;gap:12px;flex:1;min-width:0}
+.details span:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.details b{display:block;font-size:16px;line-height:1.25;letter-spacing:-.3px}
+.details small{font-weight:500;display:block;margin-top:4px}
+.icon{font-size:29px;filter:drop-shadow(0 2px 1px #0002)}
+.toggle{border-radius:50%;background:white;border:2px solid #8eb5cf;width:32px;height:32px;padding:0;color:var(--blue);font-size:18px;flex:none}
+.done .toggle{background:var(--green);color:white;border-color:var(--green)}
+.locked .toggle{background:none;border:none;font-size:16px}
+.pin{color:var(--blue);border:1px solid #a3bed0;background:white;padding:6px 9px;font-size:12px}
+.pin[aria-pressed=true]{color:white;background:var(--blue)}
+.pair .ready{display:grid;grid-template-columns:1fr auto;align-content:center}
+.pair .pin{grid-row:2;justify-self:start;margin-left:50px}
+.pair .toggle{grid-area:1/2/3/3}
+.reward{border:1px solid #e2cd9b;background:#fff7e6;padding:13px 16px;border-radius:16px;color:#795220;flex-wrap:wrap;font-size:14px}
+.reward strong{margin-right:auto}
+.claimed{background:#e2f2e3;border-color:#98bc9d;color:var(--green)}
+.actions{margin:15px 0;flex-wrap:wrap}
+.primary{background:var(--green);color:white;flex:1;padding:12px}
+.primary:hover{background:#315e40}
+.outline{background:white;border:1px solid var(--line)}
+footer{text-align:center;line-height:1.8}
+dialog{color:var(--ink);padding:20px;width:min(94%,460px);max-height:90dvh;border:none;border-radius:20px;box-shadow:0 18px 50px #0003}
+dialog::backdrop{background:#16221e70;backdrop-filter:blur(3px)}
+label,legend{font-size:13px;font-weight:650}
+form>label{display:block;margin-top:12px}
+input:not([type=checkbox]),textarea,form select{display:block;border:1px solid #cdd3cf;border-radius:9px;background:#fafbf9;width:100%;padding:9px;margin-top:4px;font-size:16px;font-weight:400}
+fieldset{margin:14px 0 0;border:1px solid var(--line);border-radius:10px;max-height:165px;overflow:auto;min-width:0}
+fieldset label{display:block;overflow-wrap:anywhere;padding:5px 0;font-weight:500}
+input[type=checkbox]{accent-color:var(--green);vertical-align:middle}
+#notice{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#24322e;color:white;padding:8px 14px;border-radius:13px;width:max-content;max-width:94%;box-shadow:0 4px 14px #0002}
+#notice button{color:#ffdc83}
+.empty{padding:25px;text-align:center;color:var(--muted)}
+[hidden]{display:none!important}
+@media(max-width:575px){
+ main{padding:12px 12px 72px}.hero{gap:12px;padding:20px 0}.hero svg{width:65px}
+ .tag{display:none}.row{gap:10px}.node{padding:10px 8px}.details{gap:7px}.details b{font-size:14px}
+ .pair .node,.pair .ready{display:flex;flex-wrap:wrap;align-self:stretch;align-content:center;justify-content:space-between}
+ .pair .details{flex-basis:100%;flex-wrap:wrap}.pair .details span:last-child{flex-basis:100%}
+ .pair .pin{margin:0;padding:7px}.pair .toggle{margin-left:auto}
+ .reward{gap:7px;font-size:12px;padding:12px 9px}.reward .icon{font-size:22px}
+ .actions{gap:6px;font-size:14px}.actions button{padding:10px}
+}
+</style>
+<main>
+ <header><strong>🌱 Life RPG</strong><span class="tag">Prototype</span>
+ <select id="quests" aria-label="Switch questline"></select><button class="outline" id="newQuest" aria-label="New questline">＋</button></header>
+ <section class="hero">
+ <svg viewBox="0 0 100 112" aria-hidden="true">
+ <defs><linearGradient id="glass" x2="1" y2="1"><stop stop-color="#505578"/><stop offset="1" stop-color="#242239"/></linearGradient>
+ <linearGradient id="rgb"><stop stop-color="#73e1ed"/><stop offset=".5" stop-color="#9588ff"/><stop offset="1" stop-color="#ff90bd"/></linearGradient></defs>
+ <path fill="#ded7c6" d="M1 87L39 72 98 91 59 110Z"/>
+ <g stroke="#222539" stroke-width="3" stroke-linejoin="round"><path fill="#777a90" d="M12 18L46 4 92 18 58 34Z"/>
+ <path fill="url(#glass)" d="M12 18L58 34V102L12 85Z"/><path fill="#36384e" d="M58 34L92 18V87L58 102Z"/></g>
+ <path fill="#171a2c" d="M18 28L52 40V84L18 72Z"/><path stroke="url(#rgb)" stroke-width="4" d="M21 61L47 70M22 40L22 55M32 43L32 58M42 46L42 61"/>
+ <g fill="#232639" stroke="url(#rgb)" stroke-width="4"><ellipse cx="75" cy="45" rx="10" ry="12"/><ellipse cx="75" cy="73" rx="10" ry="12"/></g><circle cx="75" cy="45" r="4" fill="#cfbaff"/><circle cx="75" cy="73" r="4" fill="#82e2f9"/>
+ <path stroke="#edae43" stroke-width="4" stroke-linecap="round" d="M77 8L81 3M89 11L96 8"/>
+ </svg>
+ <span id="questIcon" hidden aria-hidden="true" style="font-size:48px">🗺️</span>
+ <div><h1 id="title"></h1><div class="bar"><span id="count"></span><b id="percent"></b></div><div class="track"><div id="fill"></div></div></div>
+ </section>
+ <nav aria-label="Quest views"><button data-view="list">☷ List</button><button data-view="tree">⑂ Tree</button><button data-view="today">☀ Today</button></nav>
+ <section id="board" aria-label="Objectives"></section>
+ <div class="reward" id="reward"><span class="icon">🏆</span><strong id="rewardText">Quest reward</strong><b>⭐ 150 XP</b><b>🪙 500 Gold</b></div>
+ <div class="actions"><button class="primary" id="add">＋ Add objective</button><button class="outline" id="settings">Edit quest</button></div>
+ <footer><b id="balance"></b><br>Tap a title to edit or branch. Tap a circle to complete.<br><span id="storage">Prototype · saved only in this browser</span></footer>
+</main>
+<dialog id="editor"><form id="form">
+ <h2 id="heading"></h2>
+ <label>Title<input required maxlength="140" id="name"></label>
+ <div id="fields">
+  <label>Notes<textarea id="notes" rows="3"></textarea></label>
+  <label>Effort<select id="effort"><option value="0">Quick · 15 XP · 50 Gold</option><option value="1">Medium · 35 XP · 120 Gold</option><option value="2">Deep · 75 XP · 300 Gold</option></select></label>
+  <fieldset id="dependencies"></fieldset>
+  <small>All checked objectives must be complete first. Later dependent steps are excluded to prevent loops.</small>
+ </div>
+ <p id="error" role="alert" style="color:#993c2b"></p>
+ <div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary">Save</button></div>
+ <div class="bar"><button type="button" class="outline" id="branch">＋ Add next step</button><button type="button" id="remove" style="color:#993c2b">Delete</button></div>
+</form></dialog>
+<div id="notice" role="status" hidden><span id="message"></span><button id="undo">Undo</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const key='lifeRpg.questPrototype.1';
+const tiers=[[15,50],[35,120],[75,300]];
+const sample={title:'Fix My PC',pc:true,steps:[
+ ['Identify symptoms','📋',[]],['Check connections','🔌',[0]],['Test RAM','🧩',[1]],
+ ['Check SSD','💾',[1]],['Repair boot','🛠️',[2,3]],['Verify stability','🖥️',[4]]
+].map(([title,icon,deps],id)=>({id,title,icon,deps,notes:'',effort:id<2?0:1,done:id<2,today:false}))};
+let data={quests:[sample],index:0,view:'tree'};
+try{const raw=localStorage.getItem(key);if(raw)data=JSON.parse(raw)}catch{$('storage').textContent='Browser storage unavailable'}
+const current=()=>data.quests[data.index];
+const find=id=>current().steps.find(n=>n.id===id);
+function levels(steps){
+ const done=new Set(),result=[];
+ while(done.size<steps.length){
+  const row=steps.filter(n=>!done.has(n.id)&&n.deps.every(id=>done.has(id)));
+  if(!row.length)throw Error('Invalid dependency');
+  result.push(row);row.forEach(n=>done.add(n.id));
+ }
+ return result;
+}
+const unlocked=n=>n.deps.every(id=>find(id).done);
+const complete=q=>q.steps.length>0&&q.steps.every(n=>n.done);
+function totals(){
+ let xp=0,gold=0;
+ for(const q of data.quests){
+  for(const n of q.steps)if(n.done){xp+=tiers[n.effort][0];gold+=tiers[n.effort][1]}
+  if(complete(q)){xp+=150;gold+=500}
+ }
+ return xp+' XP · '+gold+' Gold earned across quests';
+}
+let timer,previous;
+function save(){
+ try{localStorage.setItem(key,JSON.stringify(data))}catch{$('storage').textContent='Storage unavailable · changes only in memory'}
+ render();
+}
+function dismiss(){clearTimeout(timer);previous=null;$('notice').hidden=true}
+function change(message,fn){
+ dismiss();previous=structuredClone(data);
+ const was=complete(current());fn();
+ for(const n of current().steps)if(!unlocked(n))n.today=false;
+ save();
+ $('message').textContent=!was&&complete(current())?'Quest complete! +150 XP · +500 Gold':message;
+ $('notice').hidden=false;timer=setTimeout(dismiss,4000);
+}
+$('undo').onclick=()=>{if(previous){data=previous;dismiss();save()}};
+function element(tag,text,cls){
+ const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;
+}
+function card(n){
+ const ready=unlocked(n),status=n.done?'done':ready?'ready':'locked';
+ const box=element('article',null,'node '+status);box.id='step-'+n.id;
+ const details=element('button',null,'details'),caption=element('span');
+ const info=ready?(n.done?'Done · ':'')+tiers[n.effort][0]+' XP':'Needs '+n.deps.filter(id=>!find(id).done).map(id=>find(id).title).join(' + ');
+ caption.append(element('b',n.title),element('small',info));
+ details.append(element('span',n.icon,'icon'),caption);details.onclick=()=>edit(n);
+ box.append(details);
+ if(status==='ready'){
+  const pin=element('button',n.today?'✓ Today':'+ Today','pin');
+  pin.setAttribute('aria-pressed',n.today);
+  pin.onclick=()=>change(n.today?'Removed from Today':'Added to Today',()=>n.today=!n.today);
+  box.append(pin);
+ }
+ const toggle=element('button',n.done?'✓':ready?'':'🔒','toggle');
+ toggle.disabled=!ready;
+ toggle.setAttribute('aria-label',(n.done?'Reopen ':ready?'Complete ':'Locked ')+n.title);
+ toggle.onclick=()=>{
+  if(!unlocked(n))return;
+  if(n.done&&current().steps.some(s=>s.done&&s.deps.includes(n.id))){
+   edit(n);$('error').textContent='Reopen the completed steps that depend on this one first.';return;
+  }
+  change(n.done?'Objective reopened':'+'+tiers[n.effort][0]+' XP · +'+tiers[n.effort][1]+' Gold',()=>{n.done=!n.done;n.today=false});
+ };
+ box.append(toggle);return box;
+}
+function render(){
+ const q=current(),steps=q.steps,done=steps.filter(n=>n.done).length,percent=Math.round(done*100/(steps.length||1));
+ $('quests').replaceChildren(...data.quests.map((q,i)=>new Option(q.title,i)));$('quests').value=data.index;
+ $('questIcon').hidden=!!q.pc;
+ document.querySelector('.hero svg').style.display=q.pc?'':'none';
+ $('title').textContent=q.title;$('count').textContent=done+' of '+steps.length+' complete';
+ $('percent').textContent=$('fill').style.width=percent+'%';
+ $('balance').textContent=totals();$('reward').classList.toggle('claimed',complete(q));
+ $('rewardText').textContent=complete(q)?'Reward earned':'Quest reward';
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===data.view));
+ const board=$('board');board.className=data.view;board.replaceChildren();
+ const rows=levels(steps);
+ if(data.view==='tree'){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='lines';svg.setAttribute('aria-hidden','true');board.append(svg);
+  for(const group of rows)for(let i=0;i<group.length;i+=2){
+   const pair=group.slice(i,i+2),row=element('div',null,pair.length===2?'row pair':'row');
+   row.append(...pair.map(card));board.append(row);
+  }
+  draw();
+ }else for(const n of rows.flat())if(data.view==='list'||n.today)board.append(card(n));
+ if(!board.querySelector('.node'))board.append(element('p',steps.length?'Choose + Today on an unlocked step in Tree or List.':'Add your first objective to start this quest.','empty'));
+}
+function draw(){
+ const svg=$('lines');if(!svg)return;
+ const board=$('board');svg.setAttribute('width',board.clientWidth);svg.setAttribute('height',board.clientHeight);svg.replaceChildren();
+ const origin=board.getBoundingClientRect();
+ for(const n of current().steps)for(const id of n.deps){
+  const a=$('step-'+id).getBoundingClientRect(),b=$('step-'+n.id).getBoundingClientRect();
+  const x=a.left-origin.left+a.width/2,y=a.bottom-origin.top,u=b.left-origin.left+b.width/2,v=b.top-origin.top;
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  const route=v-y>42?'V'+(y+12)+'H4V'+(v-12)+'H'+u:'V'+((y+v)/2)+'H'+u;
+  path.setAttribute('d','M'+x+' '+y+route+'V'+v);path.setAttribute('stroke',find(id).done?'#769965':'#b4bcc1');
+  path.setAttribute('stroke-width',3);path.setAttribute('stroke-linejoin','round');path.setAttribute('fill','none');
+  if(!find(id).done)path.setAttribute('stroke-dasharray','4 3');svg.append(path);
+ }
+}
+new ResizeObserver(draw).observe($('board'));
+function edit(node=null,parent=null,quest=false){
+ const q=current(),steps=q.steps,existing=!!node;
+ $('heading').textContent=(existing?'Edit ':'New ')+(quest?'questline':'objective');
+ $('name').value=node?.title||'';$('notes').value=node?.notes||'';$('effort').value=node?.effort||0;
+ $('error').textContent='';$('fields').hidden=quest;$('branch').hidden=quest||!existing;
+ $('remove').hidden=!existing||(quest&&data.quests.length===1);
+ const deps=$('dependencies');deps.replaceChildren(element('legend','Requires'));
+ const excluded=new Set(node&&!quest?[node.id]:[]);
+ for(const n of levels(steps).flat()){
+  if(n.deps.some(id=>excluded.has(id)))excluded.add(n.id);
+  if(excluded.has(n.id)||quest)continue;
+  const label=element('label'),check=element('input');check.type='checkbox';check.value=n.id;
+  check.checked=parent===n||!!node?.deps.includes(n.id);
+  label.append(check,' '+n.title);deps.append(label);
+ }
+ deps.hidden=deps.children.length===1;
+ $('branch').onclick=()=>{
+  const changed=$('name').value!==node.title||$('notes').value!==node.notes||
+   Number($('effort').value)!==node.effort||[...deps.querySelectorAll('input')].some(c=>c.checked!==node.deps.includes(Number(c.value)));
+  if(changed){$('error').textContent='Save your edits before adding a next step.';return}
+  edit(null,node);
+ };
+ $('remove').onclick=()=>{
+  if(!quest&&steps.some(n=>n.deps.includes(node.id))){$('error').textContent='Remove this requirement from dependent objectives first.';return}
+  if(!confirm('Delete '+node.title+' and remove its earned rewards?'))return;
+  $('editor').close();change('Deleted',()=>{
+   if(quest){data.quests.splice(data.index,1);data.index=0}
+   else steps.splice(steps.indexOf(node),1);
+  });
+ };
+ $('form').onsubmit=e=>{
+  e.preventDefault();const title=$('name').value.trim();if(!title)return $('name').focus();
+  const requires=[...deps.querySelectorAll(':checked')].map(i=>Number(i.value));
+  if(node?.done&&requires.some(id=>!find(id).done)){$('error').textContent='Reopen this objective before adding incomplete requirements.';return}
+  $('editor').close();
+  change('Saved',()=>{
+   if(quest){
+    if(node)q.title=title;
+    else{data.index=data.quests.push({title,steps:[]})-1;data.view='tree'}
+    return;
+   }
+   const fields={title,notes:$('notes').value,effort:Number($('effort').value),deps:requires};
+   if(node)Object.assign(node,fields);
+   else{
+    steps.push({...fields,id:Math.max(-1,...steps.map(n=>n.id))+1,icon:'🎯',today:false,done:false});
+    if(data.view==='today')data.view='tree';
+   }
+  });
+ };
+ if(!$('editor').open)$('editor').showModal();$('name').focus();
+}
+$('cancel').onclick=()=>$('editor').close();
+$('add').onclick=()=>edit();
+$('settings').onclick=()=>edit(current(),null,true);
+$('newQuest').onclick=()=>edit(null,null,true);
+$('quests').onchange=e=>{dismiss();data.index=Number(e.target.value);save()};
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{data.view=b.dataset.view;save()});
+render();
+</script>
+</html>
