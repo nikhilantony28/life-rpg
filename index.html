@@ -368,6 +368,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="inline-flex flex-wrap bg-subtle p-1 rounded-xl border border-line">
             <button data-quest-subtab="lines" class="quest-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold">Questlines</button>
+            <button data-quest-subtab="campaigns" class="quest-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold">Campaigns</button>
             <button data-quest-subtab="backlog" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all">
               Backlog
             </button>
@@ -1002,6 +1003,7 @@
         redemptionLog: [],
         ideas: [],
         questlines: [],
+        campaigns: [],
       };
     }
 
@@ -1113,7 +1115,8 @@
           kind: row.kind === 'Bug' ? 'Bug' : 'Idea', resolved: row.resolved === true,
           createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0, schemaVersion: 1 });
       }
-      return { ...defaults, ideas, questlines:readQuests(raw.questlines,items), meta: { ...defaults.meta, ...raw.meta },
+      const questlines = readQuests(raw.questlines,items);
+      return { ...defaults, ideas, questlines, campaigns:readCampaigns(raw.campaigns,questlines), meta: { ...defaults.meta, ...raw.meta },
         settings: { ...defaults.settings, ...raw.settings }, profile, items,
         yesterday: items.filter(i => yesterday.has(i.id)).map(i => i.id),
         rewards: rows(raw.rewards ?? defaults.rewards, 'reward'), redemptionLog: rows(raw.redemptionLog, 'log').sort((a,b) => (b.redeemedAt || 0) - (a.redeemedAt || 0)) };
@@ -1182,6 +1185,32 @@
       return lines;
     }
 
+    function readCampaigns(raw, lines) {
+      const available = new Set(lines.map(l => l.id)), result = [];
+      for (const c of Object.values(raw || {})) {
+        if (!/^campaign_[\w-]+$/.test(string(c?.id)) || byId(result,c.id) || !string(c.title).trim()) continue;
+        const lineIds = Array.isArray(c.lineIds) ? c.lineIds.filter(id => available.delete(id)) : [];
+        result.push({ id:c.id, title:c.title.trim(), lineIds, schemaVersion:1 });
+      }
+      return result;
+    }
+
+    function applyCampaign(data,a) {
+      const current = byId(data.campaigns,a.campaignId);
+      if ((current ? fingerprint(current) : null) !== a.expected) return false;
+      if (!a.entry) {
+        if (!current) return false;
+        data.campaigns = data.campaigns.filter(c => c !== current);
+        return true;
+      }
+      for (const id of a.entry.lineIds) {
+        if (!byId(data.questlines,id) || data.campaigns.some(c => c !== current && c.lineIds.includes(id))) return false;
+      }
+      if (current) Object.assign(current,structuredClone(a.entry));
+      else data.campaigns.push(structuredClone(a.entry));
+      return true;
+    }
+
     function releaseLocked(data) {
       for (const t of data.items) {
         if (t.status === 'today' && blocked(data,t.id)) {
@@ -1212,6 +1241,7 @@
       if (!a.line) {
         if (!old || old.steps.length) return false;
         data.questlines.splice(data.questlines.indexOf(old),1);
+        for (const c of data.campaigns) c.lineIds = c.lineIds.filter(id => id !== old.id);
       } else if (old) Object.assign(old, structuredClone(a.line));
       else data.questlines.push(structuredClone(a.line));
       if (!validQuests(data)) return false;
@@ -2004,10 +2034,84 @@
       dialog.showModal();
     }
 
+    function editCampaign(current) {
+      const get = id => document.getElementById(id);
+      const dialog = get('line-editor'), form = get('line-form'), remove = get('line-remove');
+      const id = current?.id || 'campaign_' + crypto.randomUUID();
+      const expected = current ? fingerprint(current) : null;
+      const error = message => get('line-error').textContent = message;
+      error('');
+      get('line-heading').textContent = current ? 'Edit campaign' : 'New campaign';
+      const choices = state.questlines.map(line => {
+        const owner = state.campaigns.find(c => c.lineIds.includes(line.id));
+        const taken = owner && owner.id !== id;
+        return `<label class="py-1"><input type="checkbox" name="lines" value="${line.id}"
+          ${taken ? 'disabled' : owner ? 'checked' : ''}> ${escapeHTML(line.title)}
+          ${taken ? `<span class="text-xs text-muted"> · In ${escapeHTML(owner.title)}</span>` : ''}</label>`;
+      });
+      get('line-fields').innerHTML = `<label>Campaign name<input type="text" required maxlength="120" name="caption"
+        placeholder="My home" value="${escapeHTML(current?.title)}"></label>
+        <fieldset class="mt-4"><legend class="font-semibold">Questlines</legend>
+        <p class="text-xs text-muted">${choices.length ? 'Each questline can belong to one campaign. Removing it here keeps its tasks and progress.' :
+          'You can add questlines later by editing this campaign.'}</p>${choices.join('')}</fieldset>`;
+      function submit(deleting) {
+        const values = new FormData(form), title = values.get('caption').trim();
+        if (!deleting && !title) return error('Enter a campaign name.');
+        if (deleting && !confirm('Delete this campaign? All questlines and tasks will remain.')) return;
+        const entry = deleting ? null : {id,title,lineIds:values.getAll('lines'),schemaVersion:1};
+        const action = {kind:'campaign',campaignId:id,expected,entry};
+        const before = structuredClone(state.campaigns);
+        if (!applyCampaign(state,action)) return error('Campaigns changed on another device. Reopen this editor to refresh.');
+        if (!saveState(action)) { state.campaigns = before; return error('Could not save on this device.'); }
+        dialog.close();
+        renderAll();
+      }
+      remove.hidden = !current;
+      remove.textContent = 'Delete campaign';
+      remove.onclick = () => submit(true);
+      get('line-cancel').onclick = () => dialog.close();
+      form.onsubmit = e => {e.preventDefault(); submit(false)};
+      dialog.onclose = () => {
+        form.onsubmit = remove.onclick = null;
+        get('line-fields').replaceChildren();
+      };
+      dialog.showModal();
+    }
+
+    function renderCampaigns(panel) {
+      panel.onclick = null;
+      const cards = state.campaigns.map(c => {
+        const lines = c.lineIds.map(id => byId(state.questlines,id));
+        const done = lines.filter(line => questFinished(state,line)).length;
+        const percent = Math.round(100 * done / (lines.length || 1));
+        const rows = lines.map(line => {
+          const locked = line.requires.some(id => !questFinished(state,byId(state.questlines,id)));
+          const count = line.steps.filter(s => byId(state.items,s.id)?.status === 'done').length;
+          const status = locked ? 'Locked' : questFinished(state,line) ? 'Complete' : line.steps.length ? count+'/'+line.steps.length : 'No objectives';
+          return `<button data-open-line="${line.id}" class="flex w-full items-center justify-between gap-3 py-3 border-t border-line text-left text-sm">
+            <span>${escapeHTML(line.title)}</span><span class="text-xs shrink-0 ${questFinished(state,line)?'text-sage':'text-muted'}">${status} ›</span></button>`;
+        });
+        return `<section class="rounded-xl bg-surface shadow-card border border-line p-4">
+          <div class="flex items-center justify-between gap-3"><h2 class="font-display text-lg font-bold">${escapeHTML(c.title)}</h2>
+          <button data-edit-campaign="${c.id}" class="text-slateBlue text-xs font-semibold p-2">Edit</button></div>
+          <div class="flex justify-between text-xs text-muted mt-2"><span>${done} of ${lines.length} questlines complete</span><b>${percent}%</b></div>
+          <div class="bg-subtle h-2 rounded-full overflow-hidden mt-2 mb-3"><div class="bg-sage h-full" style="width:${percent}%"></div></div>
+          ${rows.join('') || '<p class="text-sm text-muted">Edit this campaign to add questlines.</p>'}</section>`;
+      });
+      panel.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-muted">Group questlines under a larger goal.</p>
+        <button id="new-campaign" class="rounded-lg bg-sage text-white text-xs font-semibold px-3 py-2">＋ New campaign</button>
+        </div>${cards.join('')}`;
+      panel.querySelector('#new-campaign').onclick = () => editCampaign();
+      panel.querySelectorAll('[data-edit-campaign]').forEach(b => b.onclick = () => editCampaign(byId(state.campaigns,b.dataset.editCampaign)));
+      panel.querySelectorAll('[data-open-line]').forEach(b => b.onclick = () => openLine(b.dataset.openLine));
+    }
+
     function renderLines(panel) {
       const lines = state.questlines;
       const q = byId(lines,ui.lineId) || lines[0];
       ui.lineId = q?.id;
+      const campaign = state.campaigns.find(c => c.lineIds.includes(q?.id));
       const tree = ui.lineView !== 'list';
       const btn = (key,text,primary=false) => `<button data-line-action="${key}" class="rounded-lg px-3 py-2 text-xs font-semibold ${primary ? 'bg-sage text-white' : 'bg-subtle text-ink'}">${text}</button>`;
       const task = id => byId(state.items,id);
@@ -2015,7 +2119,8 @@
       const count = l => l.steps.filter(s => task(s.id).status === 'done').length;
       const links = (caption, group) => group.length ? `<div class="text-xs text-muted">${caption} ${group.map(l =>
         `<button class="underline text-slateBlue p-1" data-open-line="${l.id}">${questFinished(state,l) ? '✓ ' : locked(l) ? '🔒 ' : ''}${escapeHTML(l.title)}</button>`).join(' · ')}</div>` : '';
-      const actions = { new:()=>editLine('new'), edit:()=>editLine('edit'), add:()=>editLine('step'), attach:()=>editLine('attach'),
+      const actions = { campaigns:()=>{ui.questSubTab='campaigns';renderQuests()},
+        new:()=>editLine('new'), edit:()=>editLine('edit'), add:()=>editLine('step'), attach:()=>editLine('attach'),
         tree:()=>{ui.lineView='tree';renderQuests()}, list:()=>{ui.lineView='list';renderQuests()} };
       panel.onclick = e => {
         const action = e.target.dataset.lineAction;
@@ -2045,6 +2150,7 @@
           `<option value="${l.id}" ${l===q?'selected':''}>${locked(l)?'🔒 ':''}${escapeHTML(l.title)} · ${count(l)}/${l.steps.length}</option>`).join('')}</select>
         ${btn('new','＋ New questline')}</div>
         <section class="rounded-xl bg-surface shadow-card border border-line p-4 space-y-2">
+          ${campaign ? `<button class="text-xs font-semibold text-slateBlue" data-line-action="campaigns">‹ ${escapeHTML(campaign.title)}</button>` : ''}
           <div class="flex justify-between gap-2 items-center"><h2 class="font-display font-bold text-lg flex-1">${escapeHTML(q.title)}</h2>${btn('edit','Edit questline')}</div>
           <div class="flex justify-between text-xs text-muted"><span>${count(q)} of ${q.steps.length} complete</span><b>${percent}%</b></div>
           <div class="bg-subtle h-2 rounded-full overflow-hidden"><div class="bg-sage h-full" style="width:${percent}%"></div></div>
@@ -2118,7 +2224,7 @@
       const waitingItems = state.items.filter((i) => isFutureWaiting(i, todayKey));
       document.getElementById('waiting-count-pill').textContent = waitingItems.length;
       const panel = document.getElementById('line-panel');
-      const lineMode = ui.questSubTab === 'lines';
+      const lineMode = ['lines','campaigns'].includes(ui.questSubTab);
       panel.hidden = !lineMode;
       document.getElementById('quest-filters').hidden = lineMode;
       const backlog = document.getElementById('quests-backlog-list');
@@ -2126,7 +2232,7 @@
       if (lineMode) {
         backlog.replaceChildren();
         document.getElementById('clear-quest-filters-btn').classList.add('hidden');
-        return renderLines(panel);
+        return ui.questSubTab === 'campaigns' ? renderCampaigns(panel) : renderLines(panel);
       }
       panel.replaceChildren();
 
@@ -2873,6 +2979,7 @@
         data.questlines.push(line);
       }
       data.questlines = readQuests(data.questlines,data.items);
+      data.campaigns = readCampaigns([...data.campaigns, ...(incoming.campaigns || [])],data.questlines);
     }
 
     // Replay intent against the latest confirmed version, never a stale profile.
@@ -2883,6 +2990,7 @@
       const p = data.profile;
       switch (a.kind) {
         case 'quest': return applyQuest(data,a) ? data : null;
+        case 'campaign': return applyCampaign(data,a) ? data : null;
         case 'idea': applyIdea(data, a); break;
         case 'googleCapture': {
           // The first device to commit wins, even if the imported item is later deleted.
@@ -3154,7 +3262,7 @@
           queue.push(action);
           try { persist(); }
           catch (err) {
-            if (['googleCapture','idea','quest'].includes(action.kind)) queue.pop();
+            if (['googleCapture','idea','quest','campaign'].includes(action.kind)) queue.pop();
             throw err;
           }
           update();
@@ -3278,7 +3386,7 @@
           patch.meta.googleTasks = { [action.key]: next.meta.googleTasks[action.key] };
         }
         // Patch individual records without replacing unrelated entries.
-        for (const key of ['rewards', 'redemptionLog', 'ideas', 'questlines']) {
+        for (const key of ['rewards', 'redemptionLog', 'ideas', 'questlines', 'campaigns']) {
           if (!patch[key]) continue;
           const old = head.data()?.[key];
           if (!old || Array.isArray(old)) {
