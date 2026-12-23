@@ -89,6 +89,24 @@
       width:100%; border:1px solid #dedfd9; border-radius:10px; padding:9px; background:white; color:#1f2328;
     }
     #review-dialog button:disabled { opacity:.5; cursor:default; }
+    #line-editor::backdrop { background: rgb(25 36 44 / .4); }
+    #line-editor input[type=text], #line-editor select, #line-picker {
+      min-width:0; width:100%; padding:10px; border:1px solid #e2e4df; border-radius:10px; background:white;
+    }
+    #line-editor label { display:block; margin:8px 0; overflow-wrap:anywhere }
+    #line-editor input[type=checkbox] { accent-color:#4d8b55; width:16px; height:16px; vertical-align:middle }
+    #line-panel, #line-board { overflow-wrap:anywhere }
+    .line-tree { position:relative; padding:0 12px }
+    .line-tree .line-layer { display:flex; justify-content:center; flex-wrap:wrap; gap:12px }
+    .line-tree .line-layer + .line-layer { margin-top:36px }
+    .line-tree .line-step { flex:1 1 290px; min-width:0; max-width:440px; position:relative }
+    .line-step article > div:first-child { flex-wrap:wrap }
+    .line-step .expand-trigger { min-width:120px }
+    .line-step .inline-edit-field { min-width:0 }
+    .line-step .grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .line-step .move-today-btn { margin-left:auto }
+    #line-edges { position:absolute; inset:0; pointer-events:none }
+    #line-editor [hidden], #line-panel[hidden] { display:none }
   </style>
 </head>
 
@@ -348,12 +366,13 @@
 
         <!-- Backlog vs Waiting/Check-ins Sub-Toggle -->
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="inline-flex bg-subtle p-1 rounded-xl border border-line">
+          <div class="inline-flex flex-wrap bg-subtle p-1 rounded-xl border border-line">
+            <button data-quest-subtab="lines" class="quest-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold">Questlines</button>
             <button data-quest-subtab="backlog" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all">
-              Active Backlog
+              Backlog
             </button>
             <button data-quest-subtab="waiting" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
-              <span>Waiting / Check-ins</span>
+              <span>Waiting</span>
               <span id="waiting-count-pill" class="px-1.5 py-0.2 rounded-md bg-surface text-muted text-[11px]">0</span>
             </button>
           </div>
@@ -363,8 +382,9 @@
           </button>
         </div>
 
+        <div id="line-panel" hidden class="space-y-4"></div>
         <!-- Quick Filter Pills: Category, Priority, Effort -->
-        <div class="bg-surface border border-line rounded-xl p-3.5 shadow-card space-y-3">
+        <div id="quest-filters" class="bg-surface border border-line rounded-xl p-3.5 shadow-card space-y-3">
           <!-- Category Row -->
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-muted w-16 shrink-0">Category</span>
@@ -725,6 +745,18 @@
     </div>
   </div>
 
+  <dialog id="line-editor" aria-labelledby="line-heading" class="w-[94%] max-w-md bg-surface rounded-2xl shadow-float text-ink text-sm">
+    <form id="line-form" class="p-5 space-y-4">
+      <h2 id="line-heading" class="font-display font-bold text-lg"></h2>
+      <div id="line-fields"></div>
+      <p id="line-error" role="alert" class="text-red-700"></p>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button type="button" id="line-remove" class="text-muted underline mr-auto"></button>
+        <button type="button" id="line-cancel" class="px-3 py-2">Cancel</button>
+        <button class="bg-sage text-white rounded-lg px-4 py-2 font-semibold">Save</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="review-dialog" aria-labelledby="review-title" class="w-[94%] max-w-lg bg-surface rounded-2xl shadow-float text-ink text-sm">
     <div class="sticky top-0 bg-surface border-b border-line px-5 py-3 flex items-center justify-between">
       <h2 id="review-title" class="font-display font-bold text-base">✦ Inbox review</h2>
@@ -969,6 +1001,7 @@
         ],
         redemptionLog: [],
         ideas: [],
+        questlines: [],
       };
     }
 
@@ -979,7 +1012,8 @@
       expandedItemId: null,
       yesterdayCollapsed: false,
       completedTodayOpen: false,
-      questSubTab: 'backlog', // 'backlog' | 'waiting'
+      questSubTab: 'lines',
+      lineId: null, lineView: 'tree',
       filterCategory: 'all',
       filterPriority: 'all',
       filterEffort: 'all',
@@ -1079,11 +1113,120 @@
           kind: row.kind === 'Bug' ? 'Bug' : 'Idea', resolved: row.resolved === true,
           createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0, schemaVersion: 1 });
       }
-      return { ...defaults, ideas, meta: { ...defaults.meta, ...raw.meta },
+      return { ...defaults, ideas, questlines:readQuests(raw.questlines,items), meta: { ...defaults.meta, ...raw.meta },
         settings: { ...defaults.settings, ...raw.settings }, profile, items,
         yesterday: items.filter(i => yesterday.has(i.id)).map(i => i.id),
         rewards: rows(raw.rewards ?? defaults.rewards, 'reward'), redemptionLog: rows(raw.redemptionLog, 'log').sort((a,b) => (b.redeemedAt || 0) - (a.redeemedAt || 0)) };
     }
+
+    // Questlines store links only. A task remains the sole owner of status, notes and rewards.
+    function questFor(data, id) {
+      return data.questlines.find(q => byId(q.steps, id));
+    }
+
+    function questFinished(data, q) {
+      return !!q?.steps.length && q.steps.every(s => byId(data.items, s.id)?.status === 'done');
+    }
+
+    function blocked(data, id) {
+      const q = questFor(data, id);
+      return !!q && (q.requires.some(k => !questFinished(data, byId(data.questlines, k))) ||
+        byId(q.steps, id).requires.some(k => byId(data.items, k)?.status !== 'done'));
+    }
+
+    // A missing dependency or a cycle leaves no next layer.
+    function layers(rows) {
+      const seen = new Set(), groups = [];
+      while (seen.size < rows.length) {
+        const group = rows.filter(r => !seen.has(r.id) && r.requires.every(id => seen.has(id)));
+        if (!group.length) return null;
+        groups.push(group);
+        group.forEach(r => seen.add(r.id));
+      }
+      return groups;
+    }
+
+    function validQuests(data) {
+      const used = new Set();
+      if (!layers(data.questlines)) return false;
+      for (const q of data.questlines) {
+        if (!layers(q.steps)) return false;
+        for (const s of q.steps) {
+          const t = byId(data.items, s.id);
+          if (!t || t.isHabit || used.has(s.id) || (t.status === 'done' && blocked(data, s.id))) return false;
+          used.add(s.id);
+        }
+      }
+      return true;
+    }
+
+    function readQuests(raw, items) {
+      const ids = new Set(items.filter(t => !t.isHabit).map(t => t.id));
+      const used = new Set(), lines = [];
+      const refs = list => Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string'))] : [];
+      for (const q of Object.values(raw || {})) {
+        if (!/^line_[\w-]+$/.test(string(q?.id)) || byId(lines, q.id) || !string(q.title).trim()) continue;
+        const steps = [];
+        for (const s of Array.isArray(q.steps) ? q.steps : []) {
+          if (!ids.has(s?.id) || used.has(s.id)) continue;
+          used.add(s.id);
+          steps.push({ id:s.id, requires:refs(s.requires) });
+        }
+        lines.push({ id:q.id, title:q.title, requires:refs(q.requires), steps, schemaVersion:1 });
+      }
+      // Repair obsolete links in older or partial backups without discarding tasks.
+      for (const rows of [lines, ...lines.map(q => q.steps)]) {
+        for (const row of rows) row.requires = row.requires.filter(id => byId(rows,id));
+        if (!layers(rows)) rows.forEach(row => row.requires = []);
+      }
+      return lines;
+    }
+
+    function releaseLocked(data) {
+      for (const t of data.items) {
+        if (t.status === 'today' && blocked(data,t.id)) {
+          t.status = 'backlog';
+          markYesterday(data,t.id,false);
+        }
+      }
+    }
+
+    // Replay each edit against the newest snapshot. Never overwrite a concurrent graph edit.
+    function applyQuest(data, a) {
+      const old = byId(data.questlines, a.lineId);
+      if ((old ? fingerprint(old) : null) !== a.expected) return false;
+      if (a.rename) {
+        const t = byId(data.items,a.rename.taskId);
+        if (!t || t.title !== a.rename.originalTitle) return false;
+        t.title = a.rename.title;
+      }
+      if (a.task) {
+        if (byId(data.items,a.task.id)) return false;
+        data.items.push(structuredClone(a.task));
+      }
+      if (a.attach) {
+        const t = byId(data.items,a.attach);
+        if (!t || t.status === 'done' || t.isHabit || questFor(data,t.id)) return false;
+        if (t.status === 'inbox') t.status = 'backlog';
+      }
+      if (!a.line) {
+        if (!old || old.steps.length) return false;
+        data.questlines.splice(data.questlines.indexOf(old),1);
+      } else if (old) Object.assign(old, structuredClone(a.line));
+      else data.questlines.push(structuredClone(a.line));
+      if (!validQuests(data)) return false;
+      releaseLocked(data);
+      return true;
+    }
+
+    function canReopen(data, id) {
+      if (!questFor(data,id)) return true;
+      const test = structuredClone(data);
+      byId(test.items,id).status = 'today';
+      return validQuests(test);
+    }
+
+    const progressWarning = 'Reopen completed dependent objectives first.';
 
     function markYesterday(data, id, on) {
       data.yesterday = data.yesterday.filter(key => key !== id);
@@ -1127,6 +1270,7 @@
       item.completedAt = null;
       item.status = action.original.status;
       markYesterday(data, item.id, action.wasYesterday);
+      releaseLocked(data);
       if (action.previousDay !== action.day && data.profile.lastCheckInDay === action.day &&
           !data.items.some(i => i.completedAt && getLogicalDayKey(new Date(i.completedAt)) === action.day)) {
         data.profile.daysCheckedIn = Math.max(0, data.profile.daysCheckedIn - 1);
@@ -1268,10 +1412,13 @@
       if (!item) return;
 
       const isAlreadyDone = item.isHabit ? Boolean(item.completedAt) : item.status === 'done';
+      if (blocked(state,id)) return showToast('Finish the prerequisites first.');
+      if (isAlreadyDone && !canReopen(state,id)) return showToast(progressWarning);
       if (isAlreadyDone) {
         // Uncheck gently without punishment
         item.completedAt = null;
         if (!item.isHabit) item.status = 'today';
+        releaseLocked(state);
         adjust(state.profile, item, -1);
         saveState({ kind: 'uncheck', id });
         renderAll();
@@ -1315,6 +1462,7 @@
       showToast(`Completed! +${tier.xp} XP · +${tier.gold} Gold`, () => {
         const undo = { kind: 'undoComplete', id, previousDay, day: todayKey,
           original: prevItem, completedAt, wasYesterday };
+        if (!canReopen(state,id)) return showToast(progressWarning);
         undoCompletion(state, undo);
         saveState(undo);
         renderAll();
@@ -1322,6 +1470,7 @@
     }
 
     function moveItemStatus(id, newStatus, toastMsg) {
+      if (newStatus === 'today' && blocked(state,id)) return showToast('Finish the prerequisites first.');
       const item = state.items.find((i) => i.id === id);
       if (!item) return;
       item.status = newStatus;
@@ -1335,6 +1484,7 @@
     }
 
     function deleteItem(id) {
+      if (questFor(state,id)) return showToast('Unlink this objective from its questline first.');
       const idx = state.items.findIndex((i) => i.id === id);
       if (idx === -1) return;
       const removed = state.items[idx];
@@ -1415,6 +1565,7 @@
     }
 
     function isCheckInDue(item, todayKey) {
+      if (blocked(state,item.id)) return false;
       return Boolean(item.followUpDate && item.followUpDate <= todayKey && item.status !== 'done' && !item.isHabit);
     }
 
@@ -1475,7 +1626,7 @@
       const titles = {
         today:  { title: 'Today',  sub: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) },
         inbox:  { title: 'Inbox',  sub: 'Zero-friction scratchpad for raw ideas and quick notes' },
-        quests: { title: 'Quests', sub: 'Filter by category, priority, or effort to pick your next focus' },
+        quests: { title: 'Quests', sub: 'Plan questlines, choose your next task or check what’s waiting' },
         shop:   { title: 'Shop',   sub: 'Rewards & guilt-free character stats' },
       };
 
@@ -1559,9 +1710,9 @@
 
           <div class="flex items-center justify-between pt-1">
             <span class="text-[11px] text-muted">Source: ${escapeHTML(item.source || 'manual')}</span>
-            <button data-delete-id="${item.id}" class="delete-item-btn text-xs font-medium text-muted hover:text-ink underline">
-              Delete
-            </button>
+            ${questFor(state,item.id) ? '' : `
+              ${!item.isHabit && item.status !== 'done' && state.questlines.length ? `<button data-assign="${escapeHTML(item.id)}" class="text-xs font-semibold text-slateBlue py-2">Add to questline</button>` : ''}
+              <button data-delete-id="${item.id}" class="delete-item-btn text-xs font-medium text-muted hover:text-ink underline">Delete</button>`}
           </div>
         </div>
       `;
@@ -1580,6 +1731,10 @@
       const checkInDue = isCheckInDue(item, todayKey);
 
       const metaBadges = [];
+      const line = questFor(state,item.id);
+      const locked = blocked(state,item.id);
+      if (locked) metaBadges.push('<span class="text-xs text-muted">🔒 Locked</span>');
+      if (context === 'line' && item.status === 'today') metaBadges.push('<span class="text-xs text-sage">Today</span>');
       if (checkInDue && context === 'today') {
         metaBadges.push(`<span class="px-2 py-0.5 rounded-md bg-slateBlueSoft text-slateBlueDark text-[11px] font-semibold">Check-in</span>`);
       }
@@ -1612,7 +1767,7 @@
             </button>
           </div>
         `;
-      } else if (context === 'quests') {
+      } else if (!locked && (context === 'quests' || (context === 'line' && !isDone && item.status !== 'today'))) {
         actionButtons = `
           <button data-move-today="${item.id}" class="move-today-btn tap-scale shrink-0 px-2.5 py-1.5 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
             Move to Today
@@ -1624,7 +1779,7 @@
         <article class="bg-surface border ${isExpanded ? 'border-slateBlue/50 ring-1 ring-slateBlue/15' : 'border-line'} rounded-xl p-3.5 shadow-card transition-all">
           <div class="flex items-start gap-3">
             ${context !== 'inbox' ? `
-              <button data-complete-id="${item.id}" aria-label="Toggle completion"
+              <button data-complete-id="${item.id}" ${locked ? 'disabled' : ''} aria-label="Toggle completion"
                 class="complete-item-btn tap-scale mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                   isDone
                     ? 'bg-sage border-sage text-white'
@@ -1649,6 +1804,7 @@
             ${actionButtons}
           </div>
 
+          ${line && context !== 'line' ? `<button class="mt-2 text-xs text-slateBlue underline" data-open-line="${line.id}">${escapeHTML(line.title)} ↗</button>` : ''}
           ${isExpanded ? buildExpandedPanelHTML(item) : ''}
         </article>
       `;
@@ -1760,7 +1916,195 @@
       bindItemInteractions();
     }
 
+    function editLine(mode, taskId = null) {
+      const get = id => document.getElementById(id);
+      const dialog = get('line-editor'), form = get('line-form'), remove = get('line-remove');
+      const lines = structuredClone(state.questlines);
+      const q = mode === 'new' ? null : byId(lines,ui.lineId);
+      const lineMode = mode === 'new' || mode === 'edit';
+      const step = mode === 'step' && taskId ? byId(q.steps,taskId) : null;
+      const task = id => byId(state.items,id);
+      const options = rows => rows.map(r => `<option value="${escapeHTML(r.id)}">${escapeHTML(r.title)}</option>`).join('');
+      const error = msg => get('line-error').textContent = msg;
+      error('');
+      get('line-heading').textContent = {new:'New questline',edit:'Edit questline',assign:'Add to questline',
+        step:step ? 'Edit objective' : 'New objective', attach:'Link an existing task'}[mode];
+      const rows = lineMode ? lines : q?.steps || [];
+      const target = lineMode ? q : step;
+      let fields = '';
+      if (mode === 'assign') {
+        fields = `<p>${escapeHTML(task(taskId).title)}</p><label>Questline<select name="destination">${options(lines)}</select></label>`;
+      } else if (mode === 'attach') {
+        const pool = state.items.filter(t => !t.isHabit && t.status !== 'done' && !questFor(state,t.id));
+        if (!pool.length) return showToast('No unlinked tasks available.');
+        fields = `<label>Task<select name="existing">${options(pool)}</select></label>`;
+      } else {
+        fields = `<label>Title<input type="text" name="caption" required maxlength="200" value="${escapeHTML(lineMode ? q?.title : step && task(step.id).title)}"></label>`;
+        if (!lineMode && !step) fields += `<label>Effort<select name="tier">${Object.values(EFFORT_TIERS).map(t =>
+          `<option value="${t.id}">${t.label} · ${t.xp} XP · ${t.gold} Gold</option>`).join('')}</select></label>`;
+      }
+      if (mode !== 'assign') {
+        const omit = new Set(target ? [target.id] : []);
+        const choices = [];
+        for (const row of layers(rows).flat()) {
+          if (row.requires.some(id => omit.has(id))) omit.add(row.id);
+          if (omit.has(row.id)) continue;
+          choices.push(`<label><input type="checkbox" name="requires" value="${escapeHTML(row.id)}"
+            ${target?.requires.includes(row.id) ? 'checked' : ''}> ${escapeHTML(lineMode ? row.title : task(row.id).title)}</label>`);
+        }
+        if (choices.length) fields += `<fieldset class="mt-4"><legend class="font-semibold">Required ${lineMode ? 'questlines' : 'objectives'}</legend>
+          <p class="text-xs text-muted">Finish all selected first. Leave empty for no prerequisites.</p>${choices.join('')}</fieldset>`;
+      }
+      if (mode === 'attach' || mode === 'assign') fields += '<p class="text-xs text-muted">Inbox tasks and locked Today tasks move to the backlog.</p>';
+      get('line-fields').innerHTML = fields;
+      remove.hidden = !target;
+      remove.textContent = lineMode ? 'Delete questline' : 'Unlink task';
+      const originalTitle = step && task(step.id).title;
+      function submit(deleting) {
+        const values = new FormData(form);
+        const title = values.get('caption')?.trim();
+        if (!deleting && values.has('caption') && !title) return error('Enter a title.');
+        const old = mode === 'assign' ? byId(lines,values.get('destination')) : q;
+        const line = old ? structuredClone(old) : {id:'line_'+crypto.randomUUID(),steps:[],schemaVersion:1};
+        const a = {kind:'quest', lineId:line.id, expected:old ? fingerprint(old) : null, line};
+        const requires = values.getAll('requires');
+        if (deleting && lineMode) {
+          if (line.steps.length || lines.some(l => l.requires.includes(line.id))) return error('Unlink its tasks and remove it from dependent questlines first.');
+          if (!confirm('Delete this empty questline?')) return;
+          a.line = null;
+        } else if (lineMode) Object.assign(line,{title,requires});
+        else if (deleting) {
+          if (line.steps.some(s => s.requires.includes(taskId))) return error('Remove this prerequisite from dependent objectives first.');
+          line.steps = line.steps.filter(s => s.id !== taskId);
+        } else if (step) {
+          byId(line.steps,taskId).requires = requires;
+          if (title !== originalTitle) a.rename = {taskId,originalTitle,title};
+        } else {
+          if (mode === 'step') a.task = createItem({title,effort:values.get('tier'),status:'backlog'});
+          else a.attach = taskId || values.get('existing');
+          line.steps.push({id:a.task?.id || a.attach, requires});
+        }
+        const next = structuredClone(state);
+        if (!applyQuest(next,a)) return error('Check for completed dependents or a change on another device. Close and reopen to refresh.');
+        const before = state;
+        state = next;
+        if (!saveState(a)) { state = before; return error('Could not save. Check device storage.'); }
+        dialog.close();
+        if (mode !== 'assign') ui.lineId = a.line?.id;
+        renderAll();
+        if (mode === 'assign') showToast('Linked to ' + line.title);
+      }
+      remove.onclick = () => submit(true);
+      get('line-cancel').onclick = () => dialog.close();
+      form.onsubmit = e => { e.preventDefault(); submit(false); };
+      dialog.onclose = () => {
+        form.onsubmit = remove.onclick = null;
+        get('line-fields').replaceChildren();
+      };
+      dialog.showModal();
+    }
+
+    function renderLines(panel) {
+      const lines = state.questlines;
+      const q = byId(lines,ui.lineId) || lines[0];
+      ui.lineId = q?.id;
+      const tree = ui.lineView !== 'list';
+      const btn = (key,text,primary=false) => `<button data-line-action="${key}" class="rounded-lg px-3 py-2 text-xs font-semibold ${primary ? 'bg-sage text-white' : 'bg-subtle text-ink'}">${text}</button>`;
+      const task = id => byId(state.items,id);
+      const locked = l => l.requires.some(id => !questFinished(state,byId(lines,id)));
+      const count = l => l.steps.filter(s => task(s.id).status === 'done').length;
+      const links = (caption, group) => group.length ? `<div class="text-xs text-muted">${caption} ${group.map(l =>
+        `<button class="underline text-slateBlue p-1" data-open-line="${l.id}">${questFinished(state,l) ? '✓ ' : locked(l) ? '🔒 ' : ''}${escapeHTML(l.title)}</button>`).join(' · ')}</div>` : '';
+      const actions = { new:()=>editLine('new'), edit:()=>editLine('edit'), add:()=>editLine('step'), attach:()=>editLine('attach'),
+        tree:()=>{ui.lineView='tree';renderQuests()}, list:()=>{ui.lineView='list';renderQuests()} };
+      panel.onclick = e => {
+        const action = e.target.dataset.lineAction;
+        if (action) actions[action]();
+      };
+      if (!q) {
+        panel.innerHTML = `<div class="rounded-xl border border-line shadow-card bg-surface text-center px-5 py-10 space-y-3">
+          <h2 class="font-display font-bold text-lg">Build your first questline</h2>
+          <p class="text-sm text-muted">Choose a goal, add tasks and decide which ones unlock the next step.</p>
+          ${btn('new','＋ New questline',true)}</div>`;
+        return;
+      }
+      const percent = Math.round(100 * count(q) / (q.steps.length || 1));
+      const stepCard = s => {
+        const t = task(s.id);
+        const needs = s.requires.map(id => `${task(id).status === 'done' ? '✓ ' : ''}${escapeHTML(task(id).title)}`);
+        return `<div class="line-step" data-node="${escapeHTML(s.id)}">
+          ${buildItemCardHTML(t,'line')}
+          <div class="flex flex-wrap items-center justify-between gap-1 text-xs bg-canvas p-1">
+            <span class="text-muted">${needs.length ? 'Needs ' + needs.join(' + ') : ''}</span>
+            <button data-edit-step="${escapeHTML(s.id)}" class="text-slateBlue font-semibold px-2 py-1">Edit objective</button>
+          </div></div>`;
+      };
+      const groups = layers(q.steps);
+      panel.innerHTML = `<div class="flex gap-2 items-center">
+        <select id="line-picker" aria-label="Questline" class="flex-1 text-sm">${lines.map(l =>
+          `<option value="${l.id}" ${l===q?'selected':''}>${locked(l)?'🔒 ':''}${escapeHTML(l.title)} · ${count(l)}/${l.steps.length}</option>`).join('')}</select>
+        ${btn('new','＋ New questline')}</div>
+        <section class="rounded-xl bg-surface shadow-card border border-line p-4 space-y-2">
+          <div class="flex justify-between gap-2 items-center"><h2 class="font-display font-bold text-lg flex-1">${escapeHTML(q.title)}</h2>${btn('edit','Edit questline')}</div>
+          <div class="flex justify-between text-xs text-muted"><span>${count(q)} of ${q.steps.length} complete</span><b>${percent}%</b></div>
+          <div class="bg-subtle h-2 rounded-full overflow-hidden"><div class="bg-sage h-full" style="width:${percent}%"></div></div>
+          ${links('Requires',lines.filter(l=>q.requires.includes(l.id)))}
+          ${links('Unlocks',lines.filter(l=>l.requires.includes(q.id)))}
+          ${locked(q)?'<p class="text-sm text-muted">Finish all required questlines to unlock these objectives.</p>':''}
+        </section>
+        <div class="flex flex-wrap gap-2 items-center">
+          ${btn('tree','Tree',tree)}${btn('list','List',!tree)}
+          <div class="flex-1"></div>${btn('attach','Link task')}${btn('add','＋ Objective',true)}
+        </div>
+        <div id="line-board" class="${tree?'line-tree':'space-y-3'}">
+          ${!q.steps.length ? '<p class="text-center text-sm text-muted py-8">Add an objective or link an existing task to get started.</p>' :
+            tree ? '<svg id="line-edges" aria-hidden="true"></svg>'+groups.map(g=>`<div class="line-layer">${g.map(stepCard).join('')}</div>`).join('') :
+            groups.flat().map(stepCard).join('')}
+        </div>`;
+      panel.querySelector('#line-picker').onchange = e => openLine(e.target.value);
+      panel.querySelectorAll('[data-edit-step]').forEach(b=>b.onclick=()=>editLine('step',b.dataset.editStep));
+      bindItemInteractions();
+      if (tree && q.steps.length) drawQuestTree(q);
+    }
+
+    let treeObserver;
+    function drawQuestTree(q) {
+      const board = document.getElementById('line-board'), svg = document.getElementById('line-edges');
+      const nodes = new Map([...board.querySelectorAll('[data-node]')].map(n=>[n.dataset.node,n]));
+      treeObserver = new ResizeObserver(() => {
+        const origin = board.getBoundingClientRect();
+        svg.setAttribute('width',origin.width);
+        svg.setAttribute('height',origin.height);
+        svg.replaceChildren();
+        for (const s of q.steps) for (const id of s.requires) {
+          const a = nodes.get(id).getBoundingClientRect(), b = nodes.get(s.id).getBoundingClientRect();
+          const x = a.left-origin.left+a.width/2, y = a.bottom-origin.top;
+          const u = b.left-origin.left+b.width/2, v = b.top-origin.top;
+          const path = document.createElementNS(svg.namespaceURI,'path');
+          const route = v-y>48 ? `V${y+6}H5V${v-6}` : `V${(y+v)/2}`;
+          path.setAttribute('d',`M${x} ${y}${route}H${u}V${v}`);
+          const done = byId(state.items,id)?.status === 'done';
+          path.setAttribute('stroke',done?'#4d8b55':'#adb6bf');
+          if (!done) path.setAttribute('stroke-dasharray','4 3');
+          path.setAttribute('stroke-width','2');
+          path.setAttribute('fill','none');
+          svg.append(path);
+        }
+      });
+      treeObserver.observe(board);
+      nodes.forEach(n=>treeObserver.observe(n));
+    }
+
+    function openLine(id) {
+      ui.lineId = id;
+      ui.activeTab = 'quests';
+      ui.questSubTab = 'lines';
+      ui.expandedItemId = null;
+      renderAll();
+    }
+
     function renderQuests() {
+      treeObserver?.disconnect();
       const todayKey = getLogicalDayKey();
 
       // Update sub-tab styling
@@ -1773,6 +2117,18 @@
 
       const waitingItems = state.items.filter((i) => isFutureWaiting(i, todayKey));
       document.getElementById('waiting-count-pill').textContent = waitingItems.length;
+      const panel = document.getElementById('line-panel');
+      const lineMode = ui.questSubTab === 'lines';
+      panel.hidden = !lineMode;
+      document.getElementById('quest-filters').hidden = lineMode;
+      const backlog = document.getElementById('quests-backlog-list');
+      backlog.hidden = lineMode;
+      if (lineMode) {
+        backlog.replaceChildren();
+        document.getElementById('clear-quest-filters-btn').classList.add('hidden');
+        return renderLines(panel);
+      }
+      panel.replaceChildren();
 
       // Render Filter Pills
       const hasActiveFilter = ui.filterCategory !== 'all' || ui.filterPriority !== 'all' || ui.filterEffort !== 'all';
@@ -1927,8 +2283,14 @@
     }
 
     function bindItemInteractions() {
+      const view = document.getElementById('view-' + ui.activeTab);
+      view.querySelectorAll('[data-assign]').forEach(btn=>btn.onclick=()=>editLine('assign',btn.dataset.assign));
+      view.querySelectorAll('[data-open-line]').forEach(btn=>btn.onclick=()=>openLine(btn.dataset.openLine));
+      view.querySelectorAll('.inline-edit-field').forEach(field => {
+        if (['category','effort'].includes(field.dataset.field) && byId(state.items,field.dataset.id)?.status === 'done') field.disabled = true;
+      });
       // Complete checkbox
-      document.querySelectorAll('.complete-item-btn').forEach((btn) => {
+      view.querySelectorAll('.complete-item-btn').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           completeItem(btn.dataset.completeId, e);
@@ -1936,7 +2298,7 @@
       });
 
       // Expand/collapse item notes & controls
-      document.querySelectorAll('.expand-trigger').forEach((el) => {
+      view.querySelectorAll('.expand-trigger').forEach((el) => {
         el.addEventListener('click', () => {
           const id = el.dataset.expandId;
           ui.expandedItemId = ui.expandedItemId === id ? null : id;
@@ -1945,14 +2307,14 @@
       });
 
       // Auto-saving plain-text Notes (without re-rendering so cursor stays smooth)
-      document.querySelectorAll('.item-note-area').forEach((area) => {
+      view.querySelectorAll('.item-note-area').forEach((area) => {
         area.addEventListener('input', (e) => {
           const id = area.dataset.noteId;
           const item = state.items.find((i) => i.id === id);
           if (!item) return;
           item.notes = e.target.value;
           saveState();
-          const indicator = document.getElementById(`note-status-${id}`);
+          const indicator = area.parentElement.querySelector('[id^="note-status-"]');
           if (indicator) {
             indicator.style.opacity = '1';
             clearTimeout(area._saveTimer);
@@ -1962,7 +2324,7 @@
       });
 
       // Inline field edits (Category, Priority, Effort, Check-in Date)
-      document.querySelectorAll('.inline-edit-field').forEach((field) => {
+      view.querySelectorAll('.inline-edit-field').forEach((field) => {
         field.addEventListener('change', (e) => {
           const id = field.dataset.id;
           const prop = field.dataset.field;
@@ -1982,30 +2344,31 @@
       });
 
       // Quick actions: Move to Today, Keep for Today, Move to Quests, Promote, Delete
-      document.querySelectorAll('.move-today-btn').forEach((b) => {
+      view.querySelectorAll('.move-today-btn').forEach((b) => {
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           moveItemStatus(b.dataset.moveToday, 'today', 'Moved to Today');
         });
       });
-      document.querySelectorAll('.keep-today-btn').forEach((b) => {
+      view.querySelectorAll('.keep-today-btn').forEach((b) => {
         b.addEventListener('click', () => moveItemStatus(b.dataset.keepToday, 'today', 'Kept for Today'));
       });
-      document.querySelectorAll('.move-backlog-btn').forEach((b) => {
+      view.querySelectorAll('.move-backlog-btn').forEach((b) => {
         b.addEventListener('click', () => moveItemStatus(b.dataset.moveBacklog, 'backlog', 'Moved to Quests'));
       });
-      document.querySelectorAll('.promote-quest-btn').forEach((b) => {
+      view.querySelectorAll('.promote-quest-btn').forEach((b) => {
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           openCaptureModal({ promoteId: b.dataset.promoteId });
         });
       });
-      document.querySelectorAll('.delete-item-btn').forEach((b) => {
+      view.querySelectorAll('.delete-item-btn').forEach((b) => {
         b.addEventListener('click', () => deleteItem(b.dataset.deleteId));
       });
     }
 
     function renderActiveView() {
+      if (ui.activeTab !== 'quests') treeObserver?.disconnect();
       if (ui.activeTab === 'today') renderToday();
       else if (ui.activeTab === 'inbox') renderInbox();
       else if (ui.activeTab === 'quests') renderQuests();
@@ -2489,17 +2852,27 @@
     };
 
     function mergeSave(data, incoming) {
+      const taskCopies = new Map();
       for (const key of ['items','rewards','redemptionLog','ideas']) {
         for (const row of incoming[key] || []) {
           const current = byId(data[key], row.id);
           if (current && key === 'ideas') continue;
           if (current && fingerprint(current) === fingerprint(row)) continue;
           const id = current ? 'copy_' + fingerprint(row) : row.id;
+          if (key === 'items') taskCopies.set(row.id,id);
           if (byId(data[key], id)) continue;
           data[key].push({ ...row, id });
           if (key === 'items' && incoming.yesterday.includes(row.id)) markYesterday(data, id, true);
         }
       }
+      const lines = structuredClone(incoming.questlines || []);
+      const remap = id => taskCopies.get(id) || id;
+      for (const line of lines) {
+        if (byId(data.questlines,line.id)) continue;
+        line.steps = line.steps.map(s => ({ id:remap(s.id), requires:s.requires.map(remap) }));
+        data.questlines.push(line);
+      }
+      data.questlines = readQuests(data.questlines,data.items);
     }
 
     // Replay intent against the latest confirmed version, never a stale profile.
@@ -2509,6 +2882,7 @@
       const item = byId(data.items, a.id);
       const p = data.profile;
       switch (a.kind) {
+        case 'quest': return applyQuest(data,a) ? data : null;
         case 'idea': applyIdea(data, a); break;
         case 'googleCapture': {
           // The first device to commit wins, even if the imported item is later deleted.
@@ -2528,6 +2902,7 @@
           if (a.force || data.meta.lastLogicalDay < a.day) roll(data, a.day);
           break;
         case 'complete':
+          if (blocked(data,a.id)) return null;
           if (!item || item.completedAt || item.status === 'done' || data.meta.lastLogicalDay > a.day) return null;
           item.completedAt = a.after.completedAt;
           item.status = a.after.status;
@@ -2535,12 +2910,15 @@
           award(p, item, a.day);
           break;
         case 'uncheck':
+          if (!canReopen(data,a.id)) return null;
           if (!item || item.completedAt !== a.before.completedAt) return null;
           adjust(p, item, -1);
           item.completedAt = null;
           item.status = a.after.status;
+          releaseLocked(data);
           break;
         case 'undoComplete':
+          if (!canReopen(data,a.id)) return null;
           undoCompletion(data, a);
           break;
         case 'redeem':
@@ -2559,6 +2937,10 @@
           for (const [key, edits] of [['items', a.tasks], ['rewards', a.rewards]]) {
             for (const edit of edits) {
               const row = byId(data[key], edit.id);
+              if (key === 'items' && questFor(data,edit.id)) {
+                if (edit.remove || edit.patch?.isHabit || (edit.patch?.status &&
+                    (row.status === 'done' || (edit.patch.status === 'today' && blocked(data,edit.id))))) return null;
+              }
               if (edit.remove) data[key] = data[key].filter(r => r.id !== edit.id);
               else if (edit.add && !row) data[key].push(edit.add);
               else if (row && edit.patch) Object.assign(row, edit.patch);
@@ -2570,6 +2952,7 @@
           Object.assign(data.settings, a.settings);
           Object.assign(data.meta, a.meta);
       }
+      if (a.kind === 'import' && !validQuests(data)) return null;
       return data;
     }
 
@@ -2581,13 +2964,16 @@
       saved = structuredClone(state);
       renderAll();
       if (note) {
-        const next = [...document.querySelectorAll('.item-note-area')].find(n => n.dataset.noteId === note);
+        const next = [...document.querySelectorAll('#view-' + ui.activeTab + ' .item-note-area')].find(n => n.dataset.noteId === note);
         next?.focus({ preventScroll: true });
         next?.setSelectionRange(area.selectionStart, area.selectionEnd);
       }
     }
 
     function changeAccount(user) {
+      document.getElementById('line-editor').close();
+      el('line-panel').replaceChildren();
+      ui.lineId = null;
       el('idea-form').reset();
       el('idea-panel').open = false;
       clearGoogleCaptures();
@@ -2768,7 +3154,7 @@
           queue.push(action);
           try { persist(); }
           catch (err) {
-            if (action.kind === 'googleCapture' || action.kind === 'idea') queue.pop();
+            if (['googleCapture','idea','quest'].includes(action.kind)) queue.pop();
             throw err;
           }
           update();
@@ -2857,7 +3243,7 @@
             if (result?.written) awaiting = result;
             const action = queue.shift();
             if (result === 'rejected') showToast('Action skipped because cloud data changed.');
-            if (action.kind === 'import') showToast('Import confirmed');
+            else if (action.kind === 'import') showToast('Import confirmed');
             persist();
             update();
           }).catch(err => { busy = false; fail(err); });
@@ -2892,7 +3278,7 @@
           patch.meta.googleTasks = { [action.key]: next.meta.googleTasks[action.key] };
         }
         // Patch individual records without replacing unrelated entries.
-        for (const key of ['rewards', 'redemptionLog', 'ideas']) {
+        for (const key of ['rewards', 'redemptionLog', 'ideas', 'questlines']) {
           if (!patch[key]) continue;
           const old = head.data()?.[key];
           if (!old || Array.isArray(old)) {
