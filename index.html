@@ -82,6 +82,13 @@
 
     /* Subtle tactile tap feedback */
     .tap-scale:active { transform: scale(0.97); }
+    #plan-dialog { margin:auto; max-height:90dvh; overscroll-behavior:contain; overflow-wrap:anywhere }
+    #plan-dialog::backdrop { background:#1f232859 }
+    #plan-dialog [hidden] { display:none }
+    #plan-dialog input[type=text], #plan-dialog select, #plan-dialog textarea {
+      width:100%; min-width:0; border:1px solid #dedfd9; border-radius:10px; padding:9px; color:#1f2328; background:white;
+    }
+    #plan-dialog input[type=checkbox] { width:16px; height:16px; vertical-align:middle; accent-color:#4d8b55 }
     #review-dialog { margin: auto; max-height: 88dvh; overscroll-behavior: contain; }
     #review-dialog::backdrop { background: #1f232859; backdrop-filter: blur(3px); }
     #review-dialog [hidden] { display:none; }
@@ -383,6 +390,7 @@
           </button>
         </div>
 
+        <button id="plan-open" class="w-full rounded-xl bg-slateBlueSoft text-slateBlueDark border border-slateBlue/25 px-4 py-3 text-left text-sm font-semibold">✦ Plan with Gemini or ChatGPT</button>
         <div id="line-panel" hidden class="space-y-4"></div>
         <!-- Quick Filter Pills: Category, Priority, Effort -->
         <div id="quest-filters" class="bg-surface border border-line rounded-xl p-3.5 shadow-card space-y-3">
@@ -758,6 +766,38 @@
       </div>
     </form>
   </dialog>
+  <dialog id="plan-dialog" aria-labelledby="plan-heading" class="w-[94%] max-w-lg bg-surface rounded-2xl shadow-float text-ink text-sm">
+    <div class="sticky top-0 bg-surface border-b border-line px-5 py-3 flex items-center justify-between">
+      <h2 id="plan-heading" class="font-display font-bold text-base">✦ Plan a questline</h2>
+      <button id="plan-close" class="w-9 h-9" aria-label="Close planner">✕</button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div id="plan-setup" class="space-y-3">
+        <p>Paste the setup into a <a href="https://gemini.google.com/app" rel="noopener noreferrer" target="_blank" class="underline text-slateBlue">Gemini</a> or <a href="https://chatgpt.com/" rel="noopener noreferrer" target="_blank" class="underline text-slateBlue">ChatGPT</a> conversation once. Then describe a goal and tap the link your assistant returns.</p>
+        <button id="plan-copy" class="w-full rounded-xl bg-slateBlue text-white py-3 font-semibold">Copy assistant setup</button>
+        <details><summary class="cursor-pointer text-muted">View setup text</summary>
+          <textarea id="plan-prompt" readonly rows="6" aria-label="Assistant setup" class="text-xs mt-2"></textarea>
+        </details>
+        <button id="plan-example" class="text-slateBlue font-semibold py-2">Preview example · Furnish the bedroom</button>
+        <label class="block">If the link won’t open, paste it here
+          <textarea id="plan-link" rows="2" maxlength="8000" placeholder="Life RPG plan link"></textarea>
+        </label>
+        <button id="plan-read" class="font-semibold text-slateBlue">Preview link</button>
+        <p class="text-xs text-muted">The setup includes no account data. Anyone with a plan link can read its task titles. Keep private details out of links.</p>
+      </div>
+      <form id="plan-form" hidden class="space-y-3">
+        <p>Review this draft. Selected objectives go to your backlog. No tasks have been added yet.</p>
+        <label class="block font-semibold">Questline<input type="text" id="plan-title" required maxlength="160"></label>
+        <label class="block">Category<select id="plan-category"></select></label>
+        <label class="block">Campaign<select id="plan-campaign"></select></label>
+        <div id="plan-steps" class="space-y-3"></div>
+        <p id="plan-destination" class="text-xs text-muted"></p>
+        <button id="plan-save" class="w-full py-3 rounded-xl font-semibold bg-sage text-white">Create questline</button>
+      </form>
+      <p id="plan-message" role="status" class="text-sm text-slateBlueDark"></p>
+    </div>
+  </dialog>
+
   <dialog id="review-dialog" aria-labelledby="review-title" class="w-[94%] max-w-lg bg-surface rounded-2xl shadow-float text-ink text-sm">
     <div class="sticky top-0 bg-surface border-b border-line px-5 py-3 flex items-center justify-between">
       <h2 id="review-title" class="font-display font-bold text-base">✦ Inbox review</h2>
@@ -1218,6 +1258,47 @@
           markYesterday(data,t.id,false);
         }
       }
+    }
+
+    // Only plain titles, effort, category and backward references may enter from an assistant.
+    function validatePlan(raw) {
+      function caption(value) {
+        if (typeof value !== 'string' || !value.trim() || value.length > 160 || /[\x00-\x1f]/.test(value))
+          throw Error('Use a title of 1–160 characters for each entry.');
+        return value.trim();
+      }
+      if (!Array.isArray(raw?.steps) || !raw.steps.length || raw.steps.length > 12)
+        throw Error('A questline needs between 1 and 12 objectives.');
+      if (!CATEGORIES.some(c => c.id === raw.category)) throw Error('Choose a valid category.');
+      const steps = raw.steps.map((s,i) => {
+        if (typeof s?.effort !== 'string' || !Object.hasOwn(EFFORT_TIERS,s.effort))
+          throw Error('Choose quick, medium or deep for objective ' + (i+1) + '.');
+        if (!Array.isArray(s.requires) || s.requires.some(n => !Number.isInteger(n) || n < 1 || n > i))
+          throw Error('Objective ' + (i+1) + ' can only require earlier objectives.');
+        return { title:caption(s.title), effort:s.effort, requires:[...new Set(s.requires)].sort((a,b)=>a-b) };
+      });
+      return {title:caption(raw.title),category:raw.category,steps};
+    }
+
+    function planAction(plan, campaignId) {
+      const key = fingerprint(plan);
+      const tasks = plan.steps.map((step,i) => createItem({
+        id:'item_plan_'+key+'_'+i, title:step.title, effort:step.effort, category:plan.category,
+        status:'backlog', source:'agent'
+      }));
+      const line = { id:'line_plan_'+key, title:plan.title, requires:[], schemaVersion:1,
+        steps:plan.steps.map((step,i) => ({id:tasks[i].id, requires:step.requires.map(n=>tasks[n-1].id)})) };
+      return {kind:'plan',line,tasks,campaignId};
+    }
+
+    function applyPlan(data,a) {
+      if (byId(data.questlines,a.line.id) || a.tasks.some(t => byId(data.items,t.id))) return false;
+      const campaign = byId(data.campaigns,a.campaignId);
+      if (a.campaignId && !campaign) return false;
+      data.items.push(...structuredClone(a.tasks));
+      data.questlines.push(structuredClone(a.line));
+      if (campaign) campaign.lineIds.push(a.line.id);
+      return validQuests(data);
     }
 
     // Replay each edit against the newest snapshot. Never overwrite a concurrent graph edit.
@@ -2225,6 +2306,7 @@
       document.getElementById('waiting-count-pill').textContent = waitingItems.length;
       const panel = document.getElementById('line-panel');
       const lineMode = ['lines','campaigns'].includes(ui.questSubTab);
+      document.getElementById('plan-open').hidden = ui.questSubTab !== 'lines';
       panel.hidden = !lineMode;
       document.getElementById('quest-filters').hidden = lineMode;
       const backlog = document.getElementById('quests-backlog-list');
@@ -2482,6 +2564,7 @@
     }
 
     function renderAll() {
+      refreshPlanDestination();
       renderIdeas();
       renderHUD();
       renderNavigation();
@@ -2631,7 +2714,159 @@
      * 9. EVENT LISTENERS & BOOT
      * ============================================================================
      */
+    const planLinkBase = 'https://nikhilantony28.github.io/life-rpg/';
+    const bedroomExample = planLinkBase + '#plan=Furnish+the+bedroom&category=home' +
+      '&step=quick:0:Set+a+budget&step=medium:0:Measure+the+room+and+doorways' +
+      '&step=medium:1,2:Sketch+a+layout&step=deep:3:Choose+and+order+furniture' +
+      '&step=quick:4:Arrange+delivery&step=deep:5:Assemble+and+position+furniture';
+    const plannerSetup = [
+      'Act as my Life RPG quest planner in this conversation. When I describe a goal, turn it into a practical questline. Ask one clarifying question only if necessary.',
+      'Give a short summary and a clickable Markdown link labelled Review in Life RPG. Do not claim it is saved. Use this exact link format:',
+      bedroomExample,
+      'Replace the sample with my goal. Keep the exact base URL and #plan= fragment. Use one category: home, fitness, projects or admin.',
+      'Add 1 to 12 &step=effort:dependencies:title fields in execution order. Use quick (5-15 min), medium (30-60 min) or deep (1h+).',
+      'Use 0 for no dependencies or comma-separated earlier step numbers starting at 1. Only require genuine prerequisites. Allow independent work in parallel.',
+      'Use brief action titles under 100 characters. In titles encode spaces as + and percent-encode special characters such as &, + and #. No private details, tracking parameters or line breaks in the URL.',
+      'If I revise the goal, generate a replacement draft link. If no goal is provided yet, ask what I want to achieve.'
+    ].join('\n');
+
+    function parsePlanLink(text) {
+      const bad = () => { throw Error('Check the link. Ask your assistant to follow the setup format and include the full URL.'); };
+      if (text.length > 8000) bad();
+      let url;
+      try { url = new URL(text.trim()); } catch { bad(); }
+      if (url.href.split('#')[0] !== planLinkBase || !url.hash.startsWith('#plan=')) bad();
+      const fields = new URLSearchParams(url.hash.slice(1));
+      if (fields.getAll('plan').length !== 1 || fields.getAll('category').length !== 1 ||
+          [...fields.keys()].some(k => !['plan','category','step'].includes(k))) bad();
+      const steps = fields.getAll('step').map(value => {
+        const match = /^(quick|medium|deep):(0|[1-9]\d?(?:,[1-9]\d?)*):(.+)$/.exec(value);
+        if (!match) bad();
+        return {effort:match[1], requires:match[2] === '0' ? [] : match[2].split(',').map(Number), title:match[3]};
+      });
+      return validatePlan({title:fields.get('plan'),category:fields.get('category'),steps});
+    }
+
+    const planner = id => document.getElementById('plan-'+id);
+    function refreshPlanDestination() {
+      if (!planner('dialog').open || planner('form').hidden) return;
+      const select = planner('campaign'), previous = select.value;
+      select.replaceChildren(new Option('No campaign',''), ...state.campaigns.map(c=>new Option(c.title,c.id)));
+      if (byId(state.campaigns,previous)) select.value = previous;
+      planner('destination').textContent = sync?.active ? 'Saving to your synced Life RPG account.' :
+        'Local only on this browser. For sync, sign in and wait for Synced before creating. You can reopen the link afterwards.';
+      planner('save').textContent = sync?.active ? 'Create questline' : 'Create on this device only';
+    }
+
+    function showPlan(text) {
+      const dialog = planner('dialog');
+      if (!dialog.open) dialog.showModal();
+      planner('setup').hidden = false;
+      planner('form').hidden = true;
+      planner('message').textContent = '';
+      dialog.scrollTop = 0;
+      if (!text) return;
+      let plan;
+      try { plan = parsePlanLink(text); }
+      catch (err) { planner('message').textContent = err.message; dialog.scrollTop = dialog.scrollHeight; return; }
+      planner('setup').hidden = true;
+      planner('form').hidden = false;
+      planner('title').value = plan.title;
+      planner('category').replaceChildren(...CATEGORIES.map(c=>new Option(c.name,c.id)));
+      planner('category').value = plan.category;
+      planner('steps').innerHTML = plan.steps.map((step,i) => `
+        <fieldset class="rounded-xl border border-line p-3 space-y-2">
+          <legend><label class="font-semibold"><input type="checkbox" class="include" checked> Objective ${i+1}</label></legend>
+          <input type="text" aria-label="Objective ${i+1} title" required maxlength="160" value="${escapeHTML(step.title)}">
+          <select aria-label="Objective ${i+1} effort">${Object.values(EFFORT_TIERS).map(t =>
+            `<option value="${t.id}" ${step.effort===t.id?'selected':''}>${t.label} · ${t.xp} XP</option>`).join('')}</select>
+          ${i ? `<details><summary class="cursor-pointer text-xs text-muted"></summary>
+            ${plan.steps.slice(0,i).map((s,j)=>`<label class="block py-2"><input type="checkbox" class="need" value="${j+1}" ${step.requires.includes(j+1)?'checked':''}> ${j+1}. <span></span></label>`).join('')}
+          </details>` : ''}
+        </fieldset>`).join('');
+      refreshPlanSteps();
+      refreshPlanDestination();
+    }
+
+    function refreshPlanSteps() {
+      const rows = [...planner('steps').children];
+      const selected = rows.map(r=>r.querySelector('.include').checked);
+      rows.forEach((r,i)=>{
+        r.disabled = !selected[i]; // The checkbox inside the first legend remains available.
+        const numbers = [];
+        r.querySelectorAll('.need').forEach((box,j)=>{
+          box.disabled = !selected[j];
+          if (box.checked && selected[j]) numbers.push(j+1);
+          box.nextElementSibling.textContent = rows[j].querySelector('input[type=text]').value;
+        });
+        if (i) r.querySelector('summary').textContent = numbers.length ? 'Requires '+numbers.join(', ')+' · Edit' : 'No prerequisites · Edit';
+      });
+      planner('save').disabled = !selected.some(Boolean);
+      planner('message').textContent = '';
+    }
+
+    function savePlan(event) {
+      event.preventDefault();
+      const rows = [...planner('steps').children].filter(row=>!row.disabled);
+      const numbers = rows.map(row=>[...planner('steps').children].indexOf(row)+1);
+      const steps = rows.map(row=>({
+        title:row.querySelector('input[type=text]').value, effort:row.querySelector('select').value,
+        requires:[...row.querySelectorAll('.need:checked')].filter(b=>!b.disabled).map(b=>numbers.indexOf(Number(b.value))+1)
+      }));
+      let plan;
+      try { plan = validatePlan({title:planner('title').value,category:planner('category').value,steps}); }
+      catch (err) { planner('message').textContent = err.message; return; }
+      const a = planAction(plan,planner('campaign').value);
+      if (byId(state.questlines,a.line.id)) {
+        planner('dialog').close();
+        openLine(a.line.id);
+        return showToast('Opened the existing questline.');
+      }
+      const next = structuredClone(state);
+      if (!applyPlan(next,a)) {
+        planner('message').textContent = 'This plan conflicts with existing tasks. Check your questlines or change the title.';
+        return;
+      }
+      const before = state;
+      state = next;
+      if (!saveState(a)) { state = before; planner('message').textContent = 'Could not save on this device.'; return; }
+      planner('dialog').close();
+      ui.lineView = 'tree';
+      openLine(a.line.id);
+      showToast('Questline created · '+steps.length+' objectives');
+    }
+
+    function setupPlanner() {
+      planner('prompt').value = plannerSetup;
+      planner('open').onclick = () => showPlan();
+      planner('close').onclick = () => planner('dialog').close();
+      planner('copy').onclick = async () => {
+        try { await navigator.clipboard.writeText(plannerSetup); planner('message').textContent = 'Setup copied. Paste it into your assistant conversation.'; }
+        catch { planner('prompt').parentElement.open = true; planner('prompt').select(); planner('message').textContent = 'Copy the selected setup text.'; }
+      };
+      planner('example').onclick = () => showPlan(bedroomExample);
+      planner('read').onclick = () => showPlan(planner('link').value || ' ');
+      planner('steps').oninput = refreshPlanSteps;
+      planner('form').onsubmit = savePlan;
+      planner('dialog').onclose = () => {
+        if (planner('dialog').open) return;
+        planner('form').reset();
+        planner('link').value = '';
+        planner('steps').replaceChildren();
+        planner('campaign').replaceChildren();
+      };
+      function receivePlan() {
+        if (!location.hash.startsWith('#plan=')) return;
+        const text = planLinkBase + location.hash;
+        history.replaceState(null,'',location.pathname + location.search);
+        showPlan(text);
+      }
+      window.addEventListener('hashchange',receivePlan);
+      receivePlan();
+    }
+
     function initEvents() {
+      setupPlanner();
       document.getElementById('idea-form').onsubmit = event => {
         event.preventDefault();
         const text = document.getElementById('idea-text').value.trim();
@@ -2990,6 +3225,7 @@
       const p = data.profile;
       switch (a.kind) {
         case 'quest': return applyQuest(data,a) ? data : null;
+        case 'plan': return applyPlan(data,a) ? data : null;
         case 'campaign': return applyCampaign(data,a) ? data : null;
         case 'idea': applyIdea(data, a); break;
         case 'googleCapture': {
@@ -3079,6 +3315,7 @@
     }
 
     function changeAccount(user) {
+      if (sync) planner('dialog').close();
       document.getElementById('line-editor').close();
       el('line-panel').replaceChildren();
       ui.lineId = null;
@@ -3262,7 +3499,7 @@
           queue.push(action);
           try { persist(); }
           catch (err) {
-            if (['googleCapture','idea','quest','campaign'].includes(action.kind)) queue.pop();
+            if (['googleCapture','idea','quest','campaign','plan'].includes(action.kind)) queue.pop();
             throw err;
           }
           update();
@@ -3365,7 +3602,7 @@
         session.active = true;
         display(base);
         renderGoogleCaptures();
-        if (first) refreshSettings();
+        if (first) { refreshSettings(); refreshPlanDestination(); }
         persist();
         status('Synced');
         if (checkFourAmRollover()) renderAll();
