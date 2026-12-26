@@ -114,6 +114,12 @@
     .line-step .move-today-btn { margin-left:auto }
     #line-edges { position:absolute; inset:0; pointer-events:none }
     #line-editor [hidden], #line-panel[hidden] { display:none }
+    #retry-dialog { margin:auto; max-height:90dvh; overflow-wrap:anywhere }
+    #retry-dialog::backdrop { background:#1f232859 }
+    #retry-dialog input, #retry-dialog textarea, #retry-dialog select {
+      display:block; width:100%; min-width:0; margin-top:4px; padding:10px; border:1px solid #dedfd9; border-radius:10px; background:white
+    }
+    #retry-dialog [hidden] { display:none }
   </style>
 </head>
 
@@ -266,6 +272,7 @@
 
       <!-- ==================== TAB 1: TODAY (DEFAULT FOCUS VIEW) ==================== -->
       <section id="view-today" class="space-y-5">
+        <div id="today-contexts"></div>
 
         <!-- Gentle Collapsible "From Yesterday" Banner (No Red Overdue Badges) -->
         <div id="yesterday-banner" class="hidden bg-subtle border border-line rounded-xl overflow-hidden">
@@ -379,6 +386,7 @@
             <button data-quest-subtab="backlog" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all">
               Backlog
             </button>
+            <button data-quest-subtab="blocked" class="quest-subtab-btn">Blocked</button>
             <button data-quest-subtab="waiting" class="quest-subtab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
               <span>Waiting</span>
               <span id="waiting-count-pill" class="px-1.5 py-0.2 rounded-md bg-surface text-muted text-[11px]">0</span>
@@ -394,6 +402,7 @@
         <div id="line-panel" hidden class="space-y-4"></div>
         <!-- Quick Filter Pills: Category, Priority, Effort -->
         <div id="quest-filters" class="bg-surface border border-line rounded-xl p-3.5 shadow-card space-y-3">
+          <div id="quests-contexts"></div>
           <!-- Category Row -->
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <span class="text-[11px] font-semibold uppercase tracking-wider text-muted w-16 shrink-0">Category</span>
@@ -766,6 +775,27 @@
       </div>
     </form>
   </dialog>
+  <dialog id="retry-dialog" aria-labelledby="retry-heading" class="w-[94%] max-w-md rounded-2xl bg-surface text-sm text-ink shadow-float">
+    <form id="retry-form" class="p-5 space-y-4">
+      <h2 id="retry-heading" class="font-display font-bold text-lg">Blocked &amp; retry</h2>
+      <p id="retry-title" class="text-muted"></p>
+      <label class="block">What got in the way?
+        <textarea name="reason" maxlength="500" rows="2" required placeholder="IKEA blocked my request"></textarea>
+      </label>
+      <label class="block">Try again
+        <select name="delay"><option value="1">Tomorrow</option><option value="3">In 3 days</option><option value="7">In a week</option><option value="custom">Custom date</option></select>
+      </label>
+      <input name="date" type="date" hidden aria-label="Custom retry date">
+      <label class="block">Task to resolve the blocker (optional)
+        <input name="helper" maxlength="140" placeholder="Call IKEA customer services">
+      </label>
+      <p class="text-xs text-muted">A new task goes to Today. The original returns on the retry date or when you finish the new task, whichever comes first.</p>
+      <p id="retry-message" role="status" class="text-xs text-slateBlueDark"></p>
+      <div class="flex justify-end gap-3"><button type="button" id="retry-cancel" class="px-3 py-2">Cancel</button>
+        <button class="rounded-lg bg-slateBlue text-white px-4 py-2 font-semibold">Record attempt</button></div>
+    </form>
+  </dialog>
+
   <dialog id="plan-dialog" aria-labelledby="plan-heading" class="w-[94%] max-w-lg bg-surface rounded-2xl shadow-float text-ink text-sm">
     <div class="sticky top-0 bg-surface border-b border-line px-5 py-3 flex items-center justify-between">
       <h2 id="plan-heading" class="font-display font-bold text-base">✦ Plan a questline</h2>
@@ -1128,7 +1158,7 @@
             && !/^\.{1,2}$|^__.*__$/.test(row.id) ? row.id : type + '_' + fingerprint(row);
           const base = { id, title: string(row.title), schemaVersion: 1 };
           const entry = type === 'task' ? {
-            ...base, notes: string(row.notes),
+            ...base, notes: string(row.notes), ...taskExtras(row),
             status: ['inbox','today','backlog','waiting','done'].includes(row.status) ? row.status : 'inbox',
             isHabit: row.isHabit === true, category: string(row.category, null),
             priority: string(row.priority, null), effort: Object.hasOwn(EFFORT_TIERS, row.effort) ? row.effort : 'quick',
@@ -1355,8 +1385,89 @@
       data.meta.lastLogicalDay = day;
     }
 
-    function adjust(p, item, sign) {
-      const tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick;
+    function taskExtras(row) {
+      const extra = {};
+      if (Array.isArray(row.contexts)) extra.contexts = [...new Set(row.contexts
+        .filter(v => typeof v === 'string' && v.trim()).map(v => v.trim().slice(0,30)))];
+      if (Array.isArray(row.attempts)) {
+        extra.attempts = row.attempts.filter(a => typeof a?.id === 'string' && typeof a.reason === 'string' &&
+          typeof a.day === 'string' && typeof a.retry === 'string').map(a => ({
+            id:a.id, reason:a.reason, day:a.day, retry:a.retry, helperId:string(a.helperId,null)
+          }));
+        extra.retryId = string(row.retryId,null);
+      }
+      return extra;
+    }
+
+    function pendingAttempt(item) {
+      return item.status === 'waiting' && item.retryId ? byId(item.attempts,item.retryId) : null;
+    }
+
+    function retryReady(data,item,day) {
+      const a = pendingAttempt(item);
+      return !!a && (a.retry <= day || byId(data.items,a.helperId)?.status === 'done');
+    }
+
+    function applyAttempt(data,action) {
+      const {taskId,attempt,helper} = action;
+      const item = byId(data.items,taskId);
+      if (!item || (item.attempts?.length || 0) !== action.previousCount || item.status === 'done' || item.isHabit || blocked(data,taskId) ||
+          item.attempts?.some(a=>a.id===attempt.id) || (helper && byId(data.items,helper.id))) return false;
+      item.attempts ||= [];
+      if (!item.attempts.some(a=>a.day===attempt.day)) adjust(data.profile,item,1,{xp:5,gold:0});
+      item.attempts.push({...attempt});
+      item.retryId = attempt.id;
+      item.status = 'waiting';
+      item.followUpDate = null;
+      markYesterday(data,taskId,false);
+      if (helper) data.items.unshift(structuredClone(helper));
+      return true;
+    }
+
+    function editAttempt(item) {
+      const dialog = document.getElementById('retry-dialog'), form = document.getElementById('retry-form');
+      const fields = form.elements, message = document.getElementById('retry-message');
+      form.reset();
+      const day = getLogicalDayKey();
+      const later = n => {
+        const d = new Date(day+'T12:00:00');
+        d.setDate(d.getDate()+n);
+        return getLogicalDayKey(d);
+      };
+      document.getElementById('retry-title').textContent = item.title;
+      message.textContent = item.attempts?.some(a=>a.day===day) ? 'Effort XP already earned today.' : '+5 effort XP once per task each day.';
+      fields.date.min = later(1);
+      fields.delay.onchange = () => {
+        fields.date.hidden = fields.date.disabled = fields.delay.value !== 'custom';
+        fields.date.required = !fields.date.disabled;
+      };
+      fields.delay.onchange();
+      document.getElementById('retry-cancel').onclick = () => dialog.close();
+      form.onsubmit = e => {
+        e.preventDefault();
+        const reason = fields.reason.value.trim(), title = fields.helper.value.trim();
+        if (!reason) return fields.reason.focus();
+        if (getLogicalDayKey() !== day) {message.textContent='A new day started. Reopen this form.';return}
+        const retry = fields.delay.value === 'custom' ? fields.date.value : later(Number(fields.delay.value));
+        const helper = title ? createItem({title,status:'today',category:item.category,priority:item.priority}) : null;
+        const attempt = {id:crypto.randomUUID(),reason,day,retry,helperId:helper?.id || null};
+        const action = {kind:'attempt',taskId:item.id,attempt,helper,previousCount:item.attempts?.length || 0};
+        const next = structuredClone(state);
+        if (!applyAttempt(next,action)) { message.textContent='Task changed. Reopen it to try again.';return }
+        const before = state;
+        state = next;
+        if (!saveState(action)) { state=before; message.textContent='Could not save this attempt.';return }
+        dialog.close();
+        ui.expandedItemId = null;
+        ui.todayContext = '';
+        renderAll();
+        showToast(helper ? 'Attempt recorded · New task added to Today' : 'Attempt recorded · Retry '+retry);
+      };
+      dialog.onclose = () => {form.reset();form.onsubmit=null;document.getElementById('retry-title').textContent=''};
+      dialog.showModal();
+    }
+
+    function adjust(p, item, sign, tier = EFFORT_TIERS[item.effort] || EFFORT_TIERS.quick) {
       p.xp += sign * tier.xp;
       while (p.xp < 0 && p.level > 1) p.xp += xpNeededForLevel(--p.level);
       p.xp = Math.max(0, p.xp);
@@ -1585,6 +1696,7 @@
       const item = state.items.find((i) => i.id === id);
       if (!item) return;
       item.status = newStatus;
+      if (item.retryId) item.retryId = null;
       markYesterday(state, item.id, false);
       if (newStatus === 'today' || newStatus === 'backlog') {
         item.completedAt = null;
@@ -1677,10 +1789,12 @@
 
     function isCheckInDue(item, todayKey) {
       if (blocked(state,item.id)) return false;
+      if (pendingAttempt(item)) return retryReady(state,item,todayKey);
       return Boolean(item.followUpDate && item.followUpDate <= todayKey && item.status !== 'done' && !item.isHabit);
     }
 
     function isFutureWaiting(item, todayKey) {
+      if (pendingAttempt(item)) return false;
       return Boolean(item.status !== 'done' && !item.isHabit && (item.status === 'waiting' || (item.followUpDate && item.followUpDate > todayKey)));
     }
 
@@ -1769,6 +1883,76 @@
     /**
      * Builds the expandable plain-text Notes & Inline Editor panel for any item.
      */
+    function contextNames() {
+      return [...new Set(['Laptop','Phone','Home','Work','Morning','Evening','Errands',
+        ...state.items.flatMap(i=>i.contexts || [])])];
+    }
+
+    function contextFilter(view) {
+      const box = document.getElementById(view+'-contexts');
+      const key = view+'Context', names = contextNames();
+      if (!names.includes(ui[key])) ui[key] = '';
+      box.innerHTML = `<div class="flex items-center gap-2 text-xs">
+        <span class="text-muted font-semibold">Context</span>
+        <select aria-label="Filter by context" class="rounded-lg px-3 py-2 border border-line bg-surface min-w-0 max-w-full">
+          <option value="">All contexts</option>${names.map(name=>`<option>${escapeHTML(name)}</option>`).join('')}
+        </select></div>`;
+      const select = box.querySelector('select');
+      select.value = ui[key];
+      select.onchange = () => {ui[key] = select.value; renderActiveView()};
+    }
+
+    function taskTools(item) {
+      const names = contextNames();
+      const history = [...(item.attempts || [])].reverse().map(a=>{
+        const helper = byId(state.items,a.helperId);
+        return `<div class="border-t border-line py-2 break-words"><p class="text-muted">${escapeHTML(a.day)} · Retry ${escapeHTML(a.retry)}</p>
+          <p>${escapeHTML(a.reason)}</p>
+          ${helper ? `<p class="text-slateBlue">↳ ${escapeHTML(helper.title)} · ${helper.status==='done'?'Done':'Open'}</p>` : ''}
+          </div>`;
+      });
+      return `<div class="space-y-2 text-xs" data-tools="${escapeHTML(item.id)}">
+        <details><summary class="cursor-pointer font-semibold text-slateBlue py-2">Contexts · ${item.contexts?.length || 'Add'}</summary>
+          <div class="flex flex-wrap gap-2">${names.map(n=>`<label class="bg-subtle p-2 rounded-lg break-all">
+            <input type="checkbox" value="${escapeHTML(n)}" ${item.contexts?.includes(n)?'checked':''}> ${escapeHTML(n)}</label>`).join('')}</div>
+          <form class="flex gap-2 mt-2"><input maxlength="30" required aria-label="New context" placeholder="Custom context" class="flex-1 min-w-0 p-2 border border-line rounded-lg"><button class="text-slateBlue font-semibold px-2">Add</button></form>
+        </details>
+        ${!item.isHabit && item.status!=='done' && !blocked(state,item.id) ? '<button class="record-attempt text-slateBlue bg-slateBlueSoft px-3 py-2 rounded-lg font-semibold">Blocked &amp; retry</button>' : ''}
+        ${history.length ? `<details><summary class="cursor-pointer py-2">Attempts (${history.length})</summary>${history.join('')}</details>` : ''}
+      </div>`;
+    }
+
+    function applyContext(data,a) {
+      const item = byId(data.items,a.taskId);
+      if (!item) return false;
+      const names = new Set(item.contexts || []);
+      if (a.on) names.add(a.name);
+      else names.delete(a.name);
+      item.contexts = [...names];
+      return true;
+    }
+
+    function bindTools(box) {
+      const taskId = box.dataset.tools;
+      const button = box.querySelector('.record-attempt');
+      if (button) button.onclick = () => editAttempt(byId(state.items,taskId));
+      const change = (name,on) => {
+        const action = {kind:'context',taskId,name,on};
+        const before = state;
+        state = structuredClone(state);
+        if (!applyContext(state,action) || !saveState(action)) state = before;
+        renderActiveView();
+        const updated = document.getElementById('view-'+ui.activeTab).querySelector('[data-tools]');
+        if (updated?.dataset.tools===taskId) updated.querySelector('details').open=true;
+      };
+      box.querySelectorAll('input[type=checkbox]').forEach(b=>b.onchange=()=>change(b.value,b.checked));
+      box.querySelector('form').onsubmit = e=>{
+        e.preventDefault();
+        const name = e.target.querySelector('input').value.trim();
+        if (name) change(contextNames().find(n=>n.toLowerCase()===name.toLowerCase()) || name,true);
+      };
+    }
+
     function buildExpandedPanelHTML(item) {
       const catOptions = `<option value="">No Category</option>` + CATEGORIES.map((c) =>
         `<option value="${c.id}" ${item.category === c.id ? 'selected' : ''}>${c.emoji} ${c.name}</option>`
@@ -1814,12 +1998,13 @@
             </div>
             <div>
               <label class="block text-[10px] font-semibold uppercase text-muted mb-0.5">Check-in Date</label>
-              <input type="date" data-field="followUpDate" data-id="${item.id}" value="${escapeHTML(item.followUpDate || '')}"
+              <input type="date" data-field="followUpDate" data-id="${item.id}" ${pendingAttempt(item)?'disabled':''} value="${escapeHTML(item.followUpDate || '')}"
                 class="inline-edit-field w-full px-2 py-1.5 rounded-lg bg-canvas border border-line text-xs text-ink focus:border-slateBlue focus:outline-none" />
             </div>
           </div>
 
-          <div class="flex items-center justify-between pt-1">
+          ${taskTools(item)}
+          <div class="flex flex-wrap gap-2 items-center justify-between pt-1">
             <span class="text-[11px] text-muted">Source: ${escapeHTML(item.source || 'manual')}</span>
             ${questFor(state,item.id) ? '' : `
               ${!item.isHabit && item.status !== 'done' && state.questlines.length ? `<button data-assign="${escapeHTML(item.id)}" class="text-xs font-semibold text-slateBlue py-2">Add to questline</button>` : ''}
@@ -1842,11 +2027,16 @@
       const checkInDue = isCheckInDue(item, todayKey);
 
       const metaBadges = [];
+      for (const name of item.contexts || []) metaBadges.push(`<span class="text-[11px] bg-subtle rounded-md px-2 py-1 break-all">${escapeHTML(name)}</span>`);
+      const attempt = pendingAttempt(item);
+      if (attempt) metaBadges.push(`<span class="text-xs text-slateBlue">${retryReady(state,item,todayKey)?'Ready to retry':'Blocked · Retry '+escapeHTML(attempt.retry)}</span>`);
+      const original = state.items.find(t=>pendingAttempt(t)?.helperId===item.id);
+      if (original) metaBadges.push(`<span class="text-xs text-slateBlue break-words">Helps unblock · ${escapeHTML(original.title)}</span>`);
       const line = questFor(state,item.id);
       const locked = blocked(state,item.id);
       if (locked) metaBadges.push('<span class="text-xs text-muted">🔒 Locked</span>');
       if (context === 'line' && item.status === 'today') metaBadges.push('<span class="text-xs text-sage">Today</span>');
-      if (checkInDue && context === 'today') {
+      if (checkInDue && !attempt && context === 'today') {
         metaBadges.push(`<span class="px-2 py-0.5 rounded-md bg-slateBlueSoft text-slateBlueDark text-[11px] font-semibold">Check-in</span>`);
       }
       if (cat) {
@@ -1881,7 +2071,7 @@
       } else if (!locked && (context === 'quests' || (context === 'line' && !isDone && item.status !== 'today'))) {
         actionButtons = `
           <button data-move-today="${item.id}" class="move-today-btn tap-scale shrink-0 px-2.5 py-1.5 rounded-lg bg-subtle hover:bg-line/70 text-xs font-semibold text-ink transition-colors">
-            Move to Today
+            ${attempt ? 'Retry now' : 'Move to Today'}
           </button>
         `;
       }
@@ -1915,6 +2105,7 @@
             ${actionButtons}
           </div>
 
+          ${attempt ? `<p class="mt-2 text-xs text-muted whitespace-pre-wrap break-words">${escapeHTML(attempt.reason)}</p>` : ''}
           ${line && context !== 'line' ? `<button class="mt-2 text-xs text-slateBlue underline" data-open-line="${line.id}">${escapeHTML(line.title)} ↗</button>` : ''}
           ${isExpanded ? buildExpandedPanelHTML(item) : ''}
         </article>
@@ -1922,10 +2113,12 @@
     }
 
     function renderToday() {
+      contextFilter('today');
+      const visible = state.items.filter(i=>!ui.todayContext || i.contexts?.includes(ui.todayContext));
       const todayKey = getLogicalDayKey();
 
       // 1. "From Yesterday" Banner
-      const yesterdayItems = state.items.filter((i) => !i.isHabit && state.yesterday.includes(i.id) && i.status === 'today' && !i.completedAt);
+      const yesterdayItems = visible.filter((i) => !i.isHabit && state.yesterday.includes(i.id) && i.status === 'today' && !i.completedAt);
       const yBanner = document.getElementById('yesterday-banner');
       const yList = document.getElementById('yesterday-list');
 
@@ -1953,7 +2146,7 @@
       }
 
       // 2. Today's Active Quests + Surfaced Check-ins
-      const activeToday = state.items.filter((i) =>
+      const activeToday = visible.filter((i) =>
         !i.isHabit && !state.yesterday.includes(i.id) && i.status !== 'done' && (i.status === 'today' || isCheckInDue(i, todayKey))
       );
       document.getElementById('today-quests-counter').textContent = `${activeToday.length} remaining`;
@@ -1963,7 +2156,7 @@
         questListEl.innerHTML = `
           <div class="bg-surface border border-dashed border-line rounded-xl p-8 text-center">
             <div class="w-10 h-10 rounded-full bg-sageSoft text-sage mx-auto flex items-center justify-center text-lg mb-2.5">🌿</div>
-            <p class="font-display font-semibold text-sm text-ink">All clear for today</p>
+            <p class="font-display font-semibold text-sm text-ink">${ui.todayContext?'No active tasks in this context':'All clear for today'}</p>
             <p class="text-xs text-muted mt-1 max-w-xs mx-auto leading-relaxed">
               Enjoy the quiet space. Pull a quest from your backlog whenever you feel ready, or take a well-earned break.
             </p>
@@ -1974,7 +2167,7 @@
       }
 
       // 3. Completed Today (Non-habits completed during current logical day)
-      const completedToday = state.items.filter((i) =>
+      const completedToday = visible.filter((i) =>
         !i.isHabit && i.status === 'done' && i.completedAt && getLogicalDayKey(new Date(i.completedAt)) === todayKey
       );
       const compWrapper = document.getElementById('today-completed-wrapper');
@@ -1990,7 +2183,7 @@
       }
 
       // 4. Daily Habits
-      const habits = state.items.filter((i) => i.isHabit);
+      const habits = visible.filter((i) => i.isHabit);
       const habitListEl = document.getElementById('today-habit-list');
       if (habits.length === 0) {
         habitListEl.innerHTML = `
@@ -2319,7 +2512,8 @@
       panel.replaceChildren();
 
       // Render Filter Pills
-      const hasActiveFilter = ui.filterCategory !== 'all' || ui.filterPriority !== 'all' || ui.filterEffort !== 'all';
+      contextFilter('quests');
+      const hasActiveFilter = ui.questsContext || ui.filterCategory !== 'all' || ui.filterPriority !== 'all' || ui.filterEffort !== 'all';
       document.getElementById('clear-quest-filters-btn').classList.toggle('hidden', !hasActiveFilter);
 
       // Category Pills
@@ -2353,11 +2547,12 @@
       ].join('');
 
       // Filter list
-      let pool = ui.questSubTab === 'waiting'
+      let pool = ui.questSubTab === 'blocked' ? state.items.filter(i=>pendingAttempt(i) && !retryReady(state,i,todayKey)) : ui.questSubTab === 'waiting'
         ? waitingItems
         : state.items.filter((i) => i.status === 'backlog' && !i.isHabit && !isFutureWaiting(i, todayKey));
 
       pool = pool.filter((i) => {
+        if (ui.questsContext && !i.contexts?.includes(ui.questsContext)) return false;
         if (ui.filterCategory !== 'all' && i.category !== ui.filterCategory) return false;
         if (ui.filterPriority !== 'all' && i.priority !== ui.filterPriority) return false;
         if (ui.filterEffort !== 'all' && i.effort !== ui.filterEffort) return false;
@@ -2472,6 +2667,7 @@
 
     function bindItemInteractions() {
       const view = document.getElementById('view-' + ui.activeTab);
+      view.querySelectorAll('[data-tools]').forEach(bindTools);
       view.querySelectorAll('[data-assign]').forEach(btn=>btn.onclick=()=>editLine('assign',btn.dataset.assign));
       view.querySelectorAll('[data-open-line]').forEach(btn=>btn.onclick=()=>openLine(btn.dataset.openLine));
       view.querySelectorAll('.inline-edit-field').forEach(field => {
@@ -3033,6 +3229,7 @@
         });
       });
       document.getElementById('clear-quest-filters-btn').addEventListener('click', () => {
+        ui.questsContext = '';
         ui.filterCategory = 'all';
         ui.filterPriority = 'all';
         ui.filterEffort = 'all';
@@ -3194,20 +3391,35 @@
 
     function mergeSave(data, incoming) {
       const taskCopies = new Map();
+      const addedTasks = [];
       for (const key of ['items','rewards','redemptionLog','ideas']) {
         for (const row of incoming[key] || []) {
           const current = byId(data[key], row.id);
           if (current && key === 'ideas') continue;
           if (current && fingerprint(current) === fingerprint(row)) continue;
+          if (current && key === 'items' && row.attempts) {
+            const restored = row.attempts.map(a => {
+              const helper = byId(incoming.items,a.helperId);
+              if (!helper) return a;
+              const copyId = 'copy_' + fingerprint(helper);
+              return byId(data.items,copyId) ? {...a,helperId:copyId} : a;
+            });
+            if (fingerprint(current) === fingerprint({...row,attempts:restored})) continue;
+          }
           const id = current ? 'copy_' + fingerprint(row) : row.id;
           if (key === 'items') taskCopies.set(row.id,id);
           if (byId(data[key], id)) continue;
-          data[key].push({ ...row, id });
+          const added = { ...row, id };
+          data[key].push(added);
+          if (key === 'items' && added.attempts) addedTasks.push(added);
           if (key === 'items' && incoming.yesterday.includes(row.id)) markYesterday(data, id, true);
         }
       }
       const lines = structuredClone(incoming.questlines || []);
       const remap = id => taskCopies.get(id) || id;
+      for (const t of addedTasks) {
+        t.attempts = t.attempts.map(a=>({...a,helperId:remap(a.helperId)}));
+      }
       for (const line of lines) {
         if (byId(data.questlines,line.id)) continue;
         line.steps = line.steps.map(s => ({ id:remap(s.id), requires:s.requires.map(remap) }));
@@ -3226,6 +3438,8 @@
       switch (a.kind) {
         case 'quest': return applyQuest(data,a) ? data : null;
         case 'plan': return applyPlan(data,a) ? data : null;
+        case 'attempt': return applyAttempt(data,a) ? data : null;
+        case 'context': return applyContext(data,a) ? data : null;
         case 'campaign': return applyCampaign(data,a) ? data : null;
         case 'idea': applyIdea(data, a); break;
         case 'googleCapture': {
@@ -3281,6 +3495,7 @@
           for (const [key, edits] of [['items', a.tasks], ['rewards', a.rewards]]) {
             for (const edit of edits) {
               const row = byId(data[key], edit.id);
+              if (key === 'items' && row?.status === 'done' && edit.patch?.status && !row.isHabit) return null;
               if (key === 'items' && questFor(data,edit.id)) {
                 if (edit.remove || edit.patch?.isHabit || (edit.patch?.status &&
                     (row.status === 'done' || (edit.patch.status === 'today' && blocked(data,edit.id))))) return null;
@@ -3315,6 +3530,8 @@
     }
 
     function changeAccount(user) {
+      el('retry-dialog').close();
+      ui.todayContext = ui.questsContext = '';
       if (sync) planner('dialog').close();
       document.getElementById('line-editor').close();
       el('line-panel').replaceChildren();
@@ -3499,7 +3716,7 @@
           queue.push(action);
           try { persist(); }
           catch (err) {
-            if (['googleCapture','idea','quest','campaign','plan'].includes(action.kind)) queue.pop();
+            if (['googleCapture','idea','quest','campaign','plan','attempt','context'].includes(action.kind)) queue.pop();
             throw err;
           }
           update();
